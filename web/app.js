@@ -344,27 +344,16 @@ $("#lookup").onclick = async () => {
 };
 
 // ---------------------------------------------------------------- voice + AI
-// ArchiDaddy's voice: a deep American male, the voice of an AI assistant (calm, low, commanding)
-const VOICE_PREFS = ["Evan (Premium)", "Nathan (Premium)", "Tom (Premium)", "Evan (Enhanced)", "Nathan (Enhanced)", "Tom (Enhanced)",
-                     "Aaron", "Rocko (English (United States))", "Rocko (English (US))", "Reed (English (United States))", "Reed (English (US))", "Google US English", "Microsoft Guy Online (Natural) - English (United States)"];
-let archVoice = null;
-function pickVoice() {
-  const vs = (window.speechSynthesis && speechSynthesis.getVoices()) || [];
-  archVoice = VOICE_PREFS.map(n => vs.find(v => v.name === n)).find(Boolean)
-           || vs.find(v => /en[-_]US/i.test(v.lang) && /male|evan|nathan|tom|aaron|rocko|reed|guy/i.test(v.name))
-           || vs.find(v => /en[-_]US/i.test(v.lang)) || vs.find(v => /^en/.test(v.lang)) || null;
-}
-if (window.speechSynthesis) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+// ArchiDaddy talks back (the browser's built-in voice)
 function speak(text) {
   try {
     if (!window.speechSynthesis || !text) return;
     speechSynthesis.cancel();
-    if (!archVoice) pickVoice();
     const u = new SpeechSynthesisUtterance(String(text).replace(/\s+/g, " ").slice(0, 400));
-    if (archVoice) { u.voice = archVoice; u.lang = archVoice.lang; }
-    u.pitch = 0.8;           // deeper
-    u.rate = 0.94;           // measured, confident pace
-    u.volume = 1;
+    const v = speechSynthesis.getVoices().find(v => /en-(CA|GB|US)/.test(v.lang) && /Samantha|Daniel|Karen|Google|Natural/i.test(v.name))
+           || speechSynthesis.getVoices().find(v => /^en/.test(v.lang));
+    if (v) u.voice = v;
+    u.rate = 1.03; u.pitch = 1;
     speechSynthesis.speak(u);
   } catch (e) {}
 }
