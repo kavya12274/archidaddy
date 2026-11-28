@@ -7,3 +7,5 @@ __pycache__/
 .DS_Store
 data/mcp.log
 data/voiceos-config-backup.json
+data/voice_log/
+data/voice-sample.mp3

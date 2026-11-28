@@ -48,7 +48,7 @@ def tts(text):
     if not key or not text:
         return None
     if text in _TTS_CACHE:
-        return _TTS_CACHE[text]
+        return _log_voice(text, _TTS_CACHE[text])
     req = urllib.request.Request(f"https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=mp3_44100_128",
                                  data=json.dumps({"text": text, "model_id": "eleven_flash_v2_5",
                                                   "voice_settings": {"stability": 0.5, "similarity_boost": 0.75, "speed": 1.15}}).encode(),
@@ -64,6 +64,22 @@ def tts(text):
     if len(_TTS_CACHE) > 100:
         _TTS_CACHE.clear()
     _TTS_CACHE[text] = audio
+    return _log_voice(text, audio)
+
+
+def _log_voice(text, audio):
+    """Keep a clean copy of everything ArchiDaddy says (data/voice_log), with the time, for cutting demo videos."""
+    try:
+        import time
+        folder = os.path.join(HERE, "data", "voice_log")
+        os.makedirs(folder, exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S") + f"-{int(time.time() * 1000) % 1000:03d}"
+        with open(os.path.join(folder, stamp + ".mp3"), "wb") as f:
+            f.write(audio)
+        with open(os.path.join(folder, "log.txt"), "a", encoding="utf-8") as f:
+            f.write(f"{stamp}\t{text}\n")
+    except Exception:
+        pass
     return audio
 
 
