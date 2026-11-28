@@ -1,0 +1,32 @@
+# Tells Render (the free host) how to run ArchiDaddy.
+# On render.com: New -> Blueprint -> pick this GitHub repo. It asks you for the two keys
+# (paste them there, on Render's website only: never in a file in this repo).
+services:
+  - type: web
+    name: archidaddy
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python app.py --no-browser
+    healthCheckPath: /api/state
+    envVars:
+      - key: HOST
+        value: 0.0.0.0            # open to visitors (public mode: each visitor designs alone)
+      - key: ANTHROPIC_API_KEY
+        sync: false               # secret: Render asks you to paste it
+      - key: ELEVENLABS_API_KEY
+        sync: false               # secret: ArchiDaddy's voice (optional; without it the browser voice is used)
+      - key: ELEVENLABS_VOICE_ID
+        value: nPczCjzI2devNBz1zQrb
+      - key: AI_MODEL
+        value: claude-haiku-5-5
+      - key: AI_BUDGET_USD
+        value: "4.90"             # the app's own guard (the $5 credit with auto-reload off is the real limit)
+      - key: AI_VISITOR_DAILY
+        value: "25"               # AI designs per visitor per day
+      - key: AI_SITE_DAILY_USD
+        value: "0.75"             # the whole site's AI spending per day
+      - key: TTS_VISITOR_DAILY
+        value: "40"               # spoken replies per visitor per day
+      - key: TTS_SITE_DAILY_CHARS
+        value: "8000"             # ElevenLabs characters per day for the whole site

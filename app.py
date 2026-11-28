@@ -25,6 +25,7 @@ from checker.core import load_city  # noqa: E402
 
 PORT = int(os.environ.get("PORT", "8020"))
 HOST = os.environ.get("HOST", "127.0.0.1")
+PUBLIC = HOST != "127.0.0.1"          # on a public server: each visitor designs alone, VoiceOS control stays on your own computer
 WEB = os.path.join(HERE, "web")
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png"}
@@ -36,6 +37,29 @@ _lock = threading.Lock()
 
 # ElevenLabs voice (American male). The key stays in .env on this computer; the browser only gets audio back.
 _TTS_CACHE = {}
+
+
+_TTS_DAY = {"day": None, "chars": 0, "visitors": {}}
+TTS_SITE_CHARS = int(os.environ.get("TTS_SITE_DAILY_CHARS", "8000"))   # public site: ElevenLabs characters a day
+TTS_VISITOR = int(os.environ.get("TTS_VISITOR_DAILY", "40"))           # public site: spoken replies per visitor a day
+
+
+def tts_allowed(visitor, text):
+    """On the public site, keep ElevenLabs spending small. Over the limit, the page uses the browser's own voice."""
+    if not PUBLIC:
+        return True
+    import time
+    day = time.strftime("%Y-%m-%d")
+    with _lock:
+        if _TTS_DAY["day"] != day:
+            _TTS_DAY.update(day=day, chars=0, visitors={})
+        n = len(" ".join(str(text or "").split())[:400])
+        used = _TTS_DAY["visitors"].get(visitor, 0)
+        if _TTS_DAY["chars"] + n > TTS_SITE_CHARS or used >= TTS_VISITOR:
+            return False
+        _TTS_DAY["chars"] += n
+        _TTS_DAY["visitors"][visitor] = used + 1
+        return True
 
 
 def tts(text):
@@ -69,6 +93,8 @@ def tts(text):
 
 def _log_voice(text, audio):
     """Keep a clean copy of everything ArchiDaddy says (data/voice_log), with the time, for cutting demo videos."""
+    if PUBLIC:
+        return audio
     try:
         import time
         folder = os.path.join(HERE, "data", "voice_log")
@@ -84,6 +110,8 @@ def _log_voice(text, audio):
 
 
 def store(result, client, said="", reply=""):
+    if PUBLIC:                         # never push one visitor's design onto everyone else's screen
+        return
     with _lock:
         STATE.update(version=STATE["version"] + 1, result=result, client=client or "", said=said, reply=reply)
         if isinstance(result, dict) and result.get("reality"):
@@ -152,6 +180,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(202); self.send_header("Content-Length", "0"); self.end_headers(); return
         return self.send(replies if isinstance(body, list) else replies[0])
 
+    def visitor(self):
+        fwd = self.headers.get("X-Forwarded-For", "")
+        return (fwd.split(",")[0].strip() if fwd else self.client_address[0]) or "?"
+
     def do_GET(self):
         path = self.path.split("?")[0]
         if path in ("/", "/index.html"):
@@ -168,11 +200,13 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         try:
             body = self.read_json()
+            if PUBLIC and path in ("/mcp", "/api/map", "/api/reality", "/api/view", "/api/voiceos"):
+                return self.send({"error": "VoiceOS control works on the ArchiDaddy app running on your own computer."}, status=403)
             if path == "/mcp":                   # VoiceOS connects here
                 return self.mcp(body)
             if path == "/api/tts":               # ElevenLabs voice: text -> mp3
                 try:
-                    audio = tts(body.get("text"))
+                    audio = tts(body.get("text")) if tts_allowed(self.visitor(), body.get("text")) else None
                 except Exception:
                     audio = None
                 if not audio:
@@ -220,6 +254,8 @@ class Handler(BaseHTTPRequestHandler):
                 from checker.ai_client import AIError
                 from checker.studio_ai import design_from_words
                 try:
+                    from checker.ai_client import limits_check
+                    limits_check(self.visitor())             # public site: daily AI limits per visitor and for the site
                     r = design_from_words(body.get("said", ""), body.get("design", {}))
                 except AIError as e:
                     return self.send({"error": str(e), "friendly": True}, status=400)
