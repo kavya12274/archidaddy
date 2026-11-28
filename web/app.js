@@ -46,8 +46,16 @@ Object.assign(labels.domElement.style, {position: "fixed", inset: "0", pointerEv
 host.appendChild(labels.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xf3ecdc);
-scene.fog = new THREE.Fog(0xf3ecdc, 80, 210);
+// sky: a soft gradient from blue overhead to a warm, hazy horizon
+{
+  const c = document.createElement("canvas"); c.width = 4; c.height = 512;
+  const g = c.getContext("2d"), grd = g.createLinearGradient(0, 0, 0, 512);
+  grd.addColorStop(0, "#9fc3dc"); grd.addColorStop(.55, "#d9e6ea"); grd.addColorStop(1, "#f3ecdc");
+  g.fillStyle = grd; g.fillRect(0, 0, 4, 512);
+  const sky = new THREE.CanvasTexture(c); sky.colorSpace = THREE.SRGBColorSpace;
+  scene.background = sky;
+}
+scene.fog = new THREE.Fog(0xe8ece4, 90, 230);
 const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.1, 600);
 camera.position.set(60, 70, 90);
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -72,15 +80,29 @@ scene.add(new THREE.HemisphereLight(0xfffaf0, 0x8f7f5c, 0.75));
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;   // reflections on glass
 scene.environmentIntensity = 0.55;
 const sun = new THREE.DirectionalLight(0xfff3dd, 2.9);
-sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.radius = 3; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
 Object.assign(sun.shadow.camera, {left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 200});
 scene.add(sun, sun.target);
 
 // ground, street and neighbours (context)
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({color: 0xefe6d1, roughness: 1}));
+function texture(draw, size, repeat) {
+  const c = document.createElement("canvas"); c.width = c.height = size; draw(c.getContext("2d"), size);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+const grassTex = texture((g, n) => {                       // mown grass with natural colour variation
+  g.fillStyle = "#7f9f68"; g.fillRect(0, 0, n, n);
+  for (let i = 0; i < 26000; i++) { const v = Math.random(); g.fillStyle = v < .5 ? "rgba(96,128,78,.45)" : v < .85 ? "rgba(150,176,112,.35)" : "rgba(196,190,130,.25)"; g.fillRect(Math.random() * n, Math.random() * n, 2, 3); }
+}, 256, 80);
+const asphaltTex = texture((g, n) => {
+  g.fillStyle = "#5d6062"; g.fillRect(0, 0, n, n);
+  for (let i = 0; i < 20000; i++) { const v = 70 + Math.random() * 50; g.fillStyle = `rgba(${v},${v},${v + 4},.5)`; g.fillRect(Math.random() * n, Math.random() * n, 2, 2); }
+}, 256, 1);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({map: grassTex, roughness: 1}));
 ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
-const grid = new THREE.GridHelper(400, 200, 0xcdb98e, 0xd8c7a1); grid.position.y = 0.01; scene.add(grid);
+const grid = new THREE.GridHelper(400, 200, 0xcdb98e, 0xd8c7a1); grid.position.y = 0.01; grid.visible = false; scene.add(grid);
 const world = new THREE.Group(); scene.add(world);
+const hood = new THREE.Group(); scene.add(hood); let hoodKey = "";
 
 function mat(color, opts = {}) { return new THREE.MeshStandardMaterial({color, roughness: .55, metalness: .1, ...opts}); }
 function edgeLines(geo, color, opacity = 1) {
@@ -119,22 +141,44 @@ function draw() {
   if (!r || !r.envelope || r.envelope.stop) return;
   const env = r.envelope;
   FR = env.lot.frontage; DP = env.lot.depth;
-  // street + sidewalk
-  const street = new THREE.Mesh(new THREE.PlaneGeometry(200, 10), mat(0xcbbd9f)); street.rotation.x = -Math.PI / 2; street.position.set(0, 0.02, DP / 2 + 7); street.receiveShadow = true; world.add(street);
-  for (let i = -6; i <= 6; i++) { const dash = new THREE.Mesh(new THREE.PlaneGeometry(2.4, .2), new THREE.MeshBasicMaterial({color: 0xf8f4ea})); dash.rotation.x = -Math.PI / 2; dash.position.set(i * 6, .03, DP / 2 + 7); world.add(dash); }
-  const l1 = label("STREET", "dim"); l1.position.set(-FR / 2 - 6, .2, DP / 2 + 7); world.add(l1);
-  // neighbours: ghost houses on both sides
+  if (hoodKey !== `${FR}x${DP}`) {                       // the street and neighbourhood: built once per lot size
+    hoodKey = `${FR}x${DP}`; clear(hood);
+  // street with curbs and sidewalks
+  const sz = DP / 2 + 8.5;
+  const asphalt = asphaltTex.clone(); asphalt.needsUpdate = true; asphalt.repeat.set(30, 1.5);
+  const street = new THREE.Mesh(new THREE.PlaneGeometry(220, 9), new THREE.MeshStandardMaterial({map: asphalt, roughness: .95}));
+  street.rotation.x = -Math.PI / 2; street.position.set(0, .02, sz); street.receiveShadow = true; hood.add(street);
+  for (let i = -9; i <= 9; i++) { const dash = new THREE.Mesh(new THREE.PlaneGeometry(2.6, .16), new THREE.MeshBasicMaterial({color: 0xe8d77a})); dash.rotation.x = -Math.PI / 2; dash.position.set(i * 6, .03, sz); hood.add(dash); }
   for (const side of [-1, 1]) {
-    const n = box(0, FR - 2.4, 6, 20, 8.5, 0xe9dfc8, {transparent: true, opacity: .28});
-    n.position.x += side * (FR + 1.2); n.castShadow = true; world.add(n);
-    const e = edgeLines(n.geometry, 0xb8995f, .35); e.position.copy(n.position); world.add(e);
+    const walk = new THREE.Mesh(new THREE.BoxGeometry(220, .14, 1.8), mat(0xd6d1c6, {roughness: .9}));
+    walk.position.set(0, .07, sz + side * 5.4); walk.receiveShadow = true; hood.add(walk);
+    const curb = new THREE.Mesh(new THREE.BoxGeometry(220, .18, .2), mat(0xbab4a8)); curb.position.set(0, .09, sz + side * 4.5); hood.add(curb);
+  }
+  // the neighbourhood: real detailed houses next door and across the street (fixed looks, so it doesn't flicker)
+  const NB = [{roof: "gable", cladding: "brick", windows: "classic"}, {roof: "gable", wall_color: "#e8e1d2", windows: "classic", trim_color: "#f4f1ea"},
+              {roof: "flat", cladding: "white", windows: "large"}, {roof: "gable", cladding: "cedar", windows: "large"},
+              {roof: "gable", wall_color: "#9cae94", windows: "classic", trim_color: "#f4f1ea"}, {roof: "shed", cladding: "charcoal", windows: "ribbon"}];
+  const nbW = Math.max(6, FR - 2.6), nb = (x0, y0, depth, h, st, k, flip) => {
+    const b = {part: "house", x0, x1: x0 + nbW, y0, y1: y0 + depth, h, storeys: st};
+    const g = makeBuilding("house", b, X, Z, {style: NB[k % NB.length]});
+    if (flip) { g.rotation.y = Math.PI; }
+    hood.add(g);
+  };
+  nb(-FR + 1.3, 6.5, 12, 9, 2, 0); nb(FR + 1.3, 5.5, 13, 9.5, 2, 1);
+  nb(-2 * FR + 1.3, 6, 11, 8.5, 2, 2); nb(2 * FR + 1.3, 6.5, 12, 9, 2, 3);
+  for (const [i, k] of [[-1, 4], [0, 5], [1, 0]]) {         // across the street, facing this way
+    const b = {part: "house", x0: i * FR + 1.3, x1: i * FR + 1.3 + nbW, y0: -30, y1: -18, h: 9, storeys: 2};
+    const g = makeBuilding("house", b, X, Z, {style: NB[k]}); g.rotation.y = Math.PI;
+    g.position.set(X(b.x0) + nbW / 2, 0, Z(-24)); hood.add(g);
+  }
+  for (let i = -3; i <= 3; i++) hood.add(makeTree(i * 9 + 3, sz + 6.6, .9 + (i % 2) * .15, i + 3));   // street trees
   }
   // the lot (glowing outline) and grass
   const lawn = new THREE.Mesh(new THREE.PlaneGeometry(FR, DP), mat(0x7fa274, {roughness: 1}));
   lawn.rotation.x = -Math.PI / 2; lawn.position.y = .04; lawn.receiveShadow = true; world.add(lawn);
   const pts = [[0, 0], [FR, 0], [FR, DP], [0, DP], [0, 0]].map(([x, y]) => new THREE.Vector3(X(x), .08, Z(y)));
   world.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({color: 0x2F5D46})));
-  const ll = label(`${fmt(FR)} m × ${fmt(DP)} m lot · ${env.lot.label}`, "dim"); ll.position.set(0, .2, Z(-1.2)); world.add(ll);
+
 
   // the legal envelope: where the main house is allowed to be (glowing, see-through)
   const m = env.main;
@@ -146,11 +190,11 @@ function draw() {
   const fp = new THREE.Mesh(new THREE.PlaneGeometry(m.x1 - m.x0, m.y1 - m.y0), new THREE.MeshBasicMaterial({color: 0x2d6a47, transparent: true, opacity: .08}));
   fp.rotation.x = -Math.PI / 2; fp.position.set(X(m.x0) + (m.x1 - m.x0) / 2, .06, Z(m.y0) - (m.y1 - m.y0) / 2); world.add(fp);
   const rr = m.rules;
-  const lh = label(`max height ${fmt(m.h)} m`); lh.position.set(X(m.x1), m.h + .4, Z(m.y0)); world.add(lh);
+  const lh = label(`max height ${fmt(m.h)} m`, "dim"); lh.position.set(X(m.x1), m.h + .4, Z(m.y0)); world.add(lh);
   const backRule = m.why_back === "depth" && rr.depth ? rr.depth : rr.rear;
-  const lb = label(`build line · ${fmt(m.y1 - m.y0)} m deep`); lb.position.set(0, .6, Z(m.y1) - .3); world.add(lb);
-  const ls = label(`${fmt(m.x0)} m side yard`, "dim"); ls.position.set(X(m.x0 / 2), .3, Z(m.y0 + 2)); world.add(ls);
-  const lf = label(`${fmt(m.y0)} m front yard`, "dim"); lf.position.set(X(FR / 2), .3, Z(m.y0 / 2)); world.add(lf);
+
+
+
 
   // garden suite zone (only shown when there's a suite)
   if (r.design.suite) {
@@ -350,10 +394,13 @@ function speak(text) {
     if (!window.speechSynthesis || !text) return;
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(String(text).replace(/\s+/g, " ").slice(0, 400));
-    const v = speechSynthesis.getVoices().find(v => /en-(CA|GB|US)/.test(v.lang) && /Samantha|Daniel|Karen|Google|Natural/i.test(v.name))
-           || speechSynthesis.getVoices().find(v => /^en/.test(v.lang));
+    const vs = speechSynthesis.getVoices();                 // a normal male voice
+    const v = ["Reed (English (United States))", "Reed (English (US))", "Aaron", "Evan (Enhanced)", "Tom (Enhanced)", "Google US English", "Daniel"]
+                .map(n => vs.find(x => x.name === n)).find(Boolean)
+           || vs.find(x => /^en/.test(x.lang) && /reed|aaron|evan|tom|daniel|male/i.test(x.name))
+           || vs.find(x => /^en/.test(x.lang));
     if (v) u.voice = v;
-    u.rate = 1.03; u.pitch = 1;
+    u.rate = 1.0; u.pitch = 1;
     speechSynthesis.speak(u);
   } catch (e) {}
 }
