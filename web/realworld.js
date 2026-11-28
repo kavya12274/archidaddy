@@ -2,7 +2,23 @@
 // (satellite imagery + the real 3D buildings around it). The design is drawn with Three.js as a MapLibre
 // "custom layer", so it sits in the same 3D space as the neighbourhood and moves with the map camera.
 import * as THREE from "three";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { makeBuilding, makeTree, makeHedge } from "/web/architecture.js";
+
+function canvasTexture(draw, n) {
+  const c = document.createElement("canvas"); c.width = c.height = n; draw(c.getContext("2d"), n);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+}
+const grassBase = canvasTexture((g, n) => {
+  g.fillStyle = "#6f8f58"; g.fillRect(0, 0, n, n);
+  for (let i = 0; i < 30000; i++) { const v = Math.random(); g.fillStyle = v < .5 ? "rgba(84,116,66,.5)" : v < .85 ? "rgba(132,164,98,.4)" : "rgba(176,180,120,.3)"; g.fillRect(Math.random() * n, Math.random() * n, 2, 3); }
+  for (let y = 0; y < n; y += 32) { g.fillStyle = y % 64 ? "rgba(255,255,255,.035)" : "rgba(0,0,0,.035)"; g.fillRect(0, y, n, 32); }   // mowing stripes
+}, 256);
+const GRASS = (w, h) => { const t = grassBase.clone(); t.needsUpdate = true; t.repeat.set(w / 6, h / 6); return t; };
+const SHADOW = new THREE.MeshBasicMaterial({transparent: true, depthWrite: false, map: canvasTexture((g, n) => {
+  const grd = g.createRadialGradient(n / 2, n / 2, n * .15, n / 2, n / 2, n * .5);
+  grd.addColorStop(0, "rgba(0,0,0,.42)"); grd.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = grd; g.fillRect(0, 0, n, n);
+}, 128)});
 
 export function initRealWorld() {
   let map = null, layer = null, ready = null, loc = null, last = null;
@@ -12,14 +28,14 @@ export function initRealWorld() {
     return {
       version: 8, glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
       sources: {
-        sat: {type: "raster", tileSize: 256, maxzoom: 19,
+        sat: {type: "raster", tileSize: 256, maxzoom: 20,
               tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
               attribution: "Imagery © Esri, Maxar, Earthstar Geographics"},
         ofm: {type: "vector", url: "https://tiles.openfreemap.org/planet", attribution: "© OpenStreetMap contributors · OpenFreeMap"},
       },
       layers: [
-        {id: "sat", type: "raster", source: "sat", paint: {"raster-saturation": -0.05, "raster-contrast": 0.06}},
-        {id: "bld", type: "fill-extrusion", source: "ofm", "source-layer": "building", minzoom: 14,
+        {id: "sat", type: "raster", source: "sat", paint: {"raster-saturation": 0.05, "raster-contrast": 0.08, "raster-resampling": "linear"}},
+        {id: "bld", type: "fill-extrusion", source: "ofm", "source-layer": "building", minzoom: 14, layout: {visibility: "none"},
          paint: {"fill-extrusion-color": ["interpolate", ["linear"], ["coalesce", ["get", "render_height"], 7], 4, "#e9e1cf", 12, "#ddd3bd", 30, "#cfc6b4"], "fill-extrusion-opacity": 0.62,
                  "fill-extrusion-height": ["coalesce", ["get", "render_height"], 7],
                  "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0],
@@ -43,6 +59,8 @@ export function initRealWorld() {
         this.renderer = new THREE.WebGLRenderer({canvas: m.getCanvas(), context: gl, antialias: true});
         this.renderer.autoClear = false;
         this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+        this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = 1.05;
+        try { this.scene.environment = new THREE.PMREMGenerator(this.renderer).fromScene(new RoomEnvironment(), 0.04).texture; this.scene.environmentIntensity = .6; } catch (e) {}
       },
       render(gl, args) {
         if (!loc) return;
@@ -80,11 +98,22 @@ export function initRealWorld() {
     if (!r || !r.envelope || r.envelope.stop || !r.boxes) return;
     const FR = r.envelope.lot.frontage, DP = r.envelope.lot.depth;
     const X = (x) => x - FR / 2, Z = (y) => DP / 2 - y;
-    // the lot: a soft lawn with a crisp outline, so you can see your property among the neighbours
-    const lawn = new THREE.Mesh(new THREE.PlaneGeometry(FR, DP), new THREE.MeshStandardMaterial({color: 0x86a873, roughness: 1, transparent: true, opacity: .92}));
-    lawn.rotation.x = -Math.PI / 2; lawn.position.y = .05; group.add(lawn);
+    // empty the plot: fresh lawn over whatever stands there now (it reads as a cleared lot in the photo)
+    const lawn = new THREE.Mesh(new THREE.PlaneGeometry(FR, DP), new THREE.MeshStandardMaterial({map: GRASS(FR, DP), roughness: 1}));
+    lawn.rotation.x = -Math.PI / 2; lawn.position.y = .06; group.add(lawn);
+    const house = r.boxes.find(b => b.part === "house");
+    if (house) {                                                   // driveway + front walk, like the neighbours'
+      const dw = Math.min(3.2, Math.max(2.4, FR - (house.x1 - house.x0) - .4));
+      const drive = new THREE.Mesh(new THREE.PlaneGeometry(2.8, house.y0 + 1), new THREE.MeshStandardMaterial({color: 0xc9c4b8, roughness: .9}));
+      drive.rotation.x = -Math.PI / 2; drive.position.set(X(FR - 1.6), .08, Z((house.y0 + 1) / 2)); group.add(drive);
+    }
+    // soft ground shadows under each building, so it sits naturally on the photo
+    for (const b of r.boxes) {
+      const sh = new THREE.Mesh(new THREE.PlaneGeometry((b.x1 - b.x0) + 2.4, (b.y1 - b.y0) + 2.4), SHADOW);
+      sh.rotation.x = -Math.PI / 2; sh.position.set(X((b.x0 + b.x1) / 2) - .8, .09, Z((b.y0 + b.y1) / 2) + .6); group.add(sh);
+    }
     const pts = [[0, 0], [FR, 0], [FR, DP], [0, DP], [0, 0]].map(([x, y]) => new THREE.Vector3(X(x), .12, Z(y)));
-    group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({color: 0xD9A441})));
+    group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({color: 0xD9A441, transparent: true, opacity: .7})));
     const failing = new Set((r.results || []).filter(x => x.status === "FAIL").map(x => x.part));
     for (const b of r.boxes) {
       const bad = b.part === "suite" ? failing.has("Garden suite") : failing.has("Main house");
@@ -137,10 +166,16 @@ export function initRealWorld() {
     if (loc.rot === undefined) loc.rot = -17;               // Toronto's street grid is turned about 17°
     update(result || last);
     map.once("moveend", hideNeighboursOnLot);
-    map.flyTo({center: [loc.lng, loc.lat], zoom: 19.7, pitch: 66, bearing: (loc.rot || 0) + 25, duration: 3200, essential: true});
+    map.flyTo({center: [loc.lng, loc.lat], zoom: 19.6, pitch: 52, bearing: (loc.rot || 0) + 15, duration: 3200, essential: true});
   }
   function rotate(deg) { if (!loc) return; loc.rot = ((loc.rot || 0) + deg) % 360; hideNeighboursOnLot(); map?.triggerRepaint(); }
   function setLocation(location) { loc = {...(loc || {}), ...location}; }
+  function toggleBoxes() {                                   // optional 3D shapes for the neighbours
+    if (!map) return false;
+    const on = map.getLayoutProperty("bld", "visibility") !== "visible";
+    map.setLayoutProperty("bld", "visibility", on ? "visible" : "none"); if (on) hideNeighboursOnLot();
+    return on;
+  }
 
-  return {ensure, show, update, rotate, setLocation, resize: () => map?.resize(), location: () => loc};
+  return {ensure, show, update, rotate, setLocation, toggleBoxes, resize: () => map?.resize(), location: () => loc};
 }

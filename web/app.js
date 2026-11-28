@@ -544,6 +544,7 @@ $("#bp-dl").onclick = () => {
   const blob = new Blob([blueprintSVG(state.result, bpView)], {type: "image/svg+xml"});
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `archidaddy-${bpView}.svg`; a.click();
 };
+$("#rw-boxes").onclick = () => $("#rw-boxes").classList.toggle("on", realworld.toggleBoxes());
 $("#rw-left").onclick = () => realworld.rotate(-15);
 $("#rw-right").onclick = () => realworld.rotate(15);
 
@@ -648,6 +649,7 @@ try { $("#howto-hide").checked = localStorage.getItem(HOWTO_KEY) === "1"; } catc
 
 (async () => {
   await runCheck(); lotUI();
+  setTimeout(() => setMode("real"), 700);               // the main editing view: your design on the real street
   let hidden = false; try { hidden = localStorage.getItem(HOWTO_KEY) === "1"; } catch (e) {}
   if (!hidden) setTimeout(showHowto, 1500);
   setTimeout(() => { $("#intro").classList.add("gone"); flyTo(); }, 900);
