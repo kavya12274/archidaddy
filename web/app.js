@@ -11,7 +11,7 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { RGBELoader } from "three/addons/loaders/RGBELoader.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { makeBuilding, makeTree, makeHedge } from "/web/architecture.js";
+import { makeBuilding, makeTree, makeHedge, makeYard } from "/web/architecture.js";
 import { initExplore } from "/web/explore.js";
 import { blueprintSVG } from "/web/blueprint.js";
 import { estimate, costCard } from "/web/costs.js";
@@ -62,7 +62,7 @@ const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.1, 60
 camera.position.set(60, 70, 90);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true; controls.maxPolarAngle = Math.PI * 0.47; controls.minDistance = 12; controls.maxDistance = 140;
-controls.target.set(0, 2, 0);
+controls.target.set(0, 2, 0); window.ARCHI_VIEW = {camera, controls};                 // for demos and testing
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
@@ -233,9 +233,16 @@ function draw() {
   if (!state.anim) {
     const back = Math.max(...r.boxes.map(b => b.y1)), suiteB = r.boxes.find(b => b.part === "suite");
     world.add(makeTree(X(1.2), Z(-1.5), 1.1, 0), makeTree(X(FR - 1.2), Z(-1.5), 0.95, 1));
-    if (!suiteB || suiteB.x0 > 2.2) world.add(makeTree(X(1.4), Z(Math.min(DP - 2, back + (DP - back) * .55)), .9, 2));
-    if (DP - back > 9) world.add(makeTree(X(FR - 1.6), Z(back + 3.5), .75, 3));
-    world.add(makeHedge(X(.3), Z(back + .5), X(.3), Z(DP - .4)), makeHedge(X(FR - .3), Z(back + .5), X(FR - .3), Z(DP - .4)));
+    const yardBusy = ((r.design.style || {}).features || []).some(f => ["pool", "hot_tub", "patio", "pergola", "fire_pit", "vegetable_garden", "playground", "trees"].includes(f));
+    if (!yardBusy && (!suiteB || suiteB.x0 > 2.2)) world.add(makeTree(X(1.4), Z(Math.min(DP - 2, back + (DP - back) * .55)), .9, 2));
+    if (!yardBusy && DP - back > 9) world.add(makeTree(X(FR - 1.6), Z(back + 3.5), .75, 3));
+    const feats = (r.design.style || {}).features || [];
+    if (!feats.includes("fence")) world.add(makeHedge(X(.3), Z(back + .5), X(.3), Z(DP - .4)), makeHedge(X(FR - .3), Z(back + .5), X(FR - .3), Z(DP - .4)));
+    const yard = makeYard(feats, imag ? state.imagined.boxes : r.boxes, FR, DP, X, Z);   // pool, garden, patio... placed by code where they fit
+    world.add(yard.group);
+    const was = (state.yardSkipped || []).join();
+    state.yardSkipped = yard.skipped;
+    if (was !== yard.skipped.join()) parts();
   }
   // Reality Check: the unchecked AI's proposal as a dashed orange-red ghost, solid where it pokes outside
   const rc = state.reality;
@@ -361,6 +368,9 @@ function panel() {
     + `<div class="sect">Fits (${pass.length})</div>${rows(pass)}`;
 }
 
+const FEATURE_NAMES = {solar_panels: "Solar panels", roof_deck: "Roof terrace", green_roof: "Green roof", skylights: "Skylights", front_balcony: "Balcony",
+  flower_garden: "Flower garden", vegetable_garden: "Vegetable garden", pool: "Pool", hot_tub: "Hot tub", pergola: "Pergola", patio: "Patio", fence: "Fence",
+  trees: "Trees", fire_pit: "Fire pit", playground: "Swing set"};
 function parts() {
   if (state.empty) {
     $("#partlist").innerHTML = `<div class="part sel"><div class="top"><span class="swatch" style="background:#86a873"></span><b>Empty lot</b></div>
@@ -378,11 +388,17 @@ function parts() {
         <span class="v ${cut.has(p + "." + k) ? "cut" : ""}">${fmt(d[p][k], st < 1 ? 2 : 0)}${u ? " " + u : ""}</span></div>
         <input type="range" min="${mn}" max="${mx}" step="${st}" value="${d[p][k] ?? mn}" data-k="${k}" data-p="${p}"></div>`).join("")}
     </div>`).join("");
-  $("#partlist").innerHTML = html;
+  const feats = (d.style || {}).features || [], skip = new Set(state.yardSkipped || []);
+  const fhtml = feats.length ? `<div class="part"><div class="top"><span class="swatch" style="background:#86a873"></span><b>Features</b></div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">${feats.map(f => `<span class="chip ${skip.has(f) ? "FAIL" : "PASS"}" style="display:inline-flex;gap:6px;align-items:center">${esc(FEATURE_NAMES[f] || f)}${skip.has(f) ? " · no room" : ""}
+        <button class="x" data-feature="${f}" title="Remove" style="position:static;width:auto;height:auto;padding:0 2px">×</button></span>`).join("")}</div></div>` : "";
+  $("#partlist").innerHTML = html + fhtml;
   $("#add-addition").style.display = d.addition ? "none" : "";
   $("#add-suite").style.display = d.suite ? "none" : "";
 }
 $("#partlist").addEventListener("click", e => {
+  const fx = e.target.closest("[data-feature]");
+  if (fx) { const st = state.design.style || {}; st.features = (st.features || []).filter(f => f !== fx.dataset.feature); state.design.style = st; schedule(0); return; }
   const rm = e.target.closest("[data-remove]");
   if (rm) { state.design[rm.dataset.remove] = null; state.selected = "house"; schedule(0); return; }
   const p = e.target.closest(".part");
@@ -455,7 +471,7 @@ function browserSpeak(text) {
            || vs.find(x => /^en/.test(x.lang) && /reed|aaron|evan|tom|daniel|male/i.test(x.name))
            || vs.find(x => /^en/.test(x.lang));
     if (v) u.voice = v;
-    u.rate = 1.0; u.pitch = 1;
+    u.rate = 1.15; u.pitch = 1;
     speechSynthesis.speak(u);
   } catch (e) {}
 }

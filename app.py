@@ -51,7 +51,7 @@ def tts(text):
         return _TTS_CACHE[text]
     req = urllib.request.Request(f"https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=mp3_44100_128",
                                  data=json.dumps({"text": text, "model_id": "eleven_flash_v2_5",
-                                                  "voice_settings": {"stability": 0.5, "similarity_boost": 0.75}}).encode(),
+                                                  "voice_settings": {"stability": 0.5, "similarity_boost": 0.75, "speed": 1.15}}).encode(),
                                  headers={"xi-api-key": key, "Content-Type": "application/json", "Accept": "audio/mpeg"})
     import ssl
     try:

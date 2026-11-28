@@ -6,6 +6,10 @@ const ROOFING = {shingles: ["Asphalt shingles", 62], metal: ["Standing-seam meta
 const SELL_PER_M2 = [9000, 11500];          // new, finished Toronto house area (about $835–$1,070 per sq ft)
 const SUITE_PER_M2 = [5500, 7500];          // value a garden suite / addition space adds
 
+const EXTRAS = {solar_panels: ["Solar panels", 26000, .6], roof_deck: ["Roof terrace", 48000, 1.1], green_roof: ["Green roof", 0, .5], skylights: ["Skylights", 7000, .8],
+  front_balcony: ["Balcony", 16000, .9], flower_garden: ["Flower garden", 5000, .7], vegetable_garden: ["Vegetable garden", 3500, .3], pool: ["Pool", 85000, .5],
+  hot_tub: ["Hot tub", 16000, .4], pergola: ["Pergola", 12000, .6], patio: ["Patio", 15000, .8], fence: ["Fence", 11000, .7], trees: ["Trees", 3000, .9],
+  fire_pit: ["Fire pit", 4500, .5], playground: ["Swing set", 3500, .1]};    // [name, cost, share of the cost it adds to the sale price]
 const money = (n) => n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : `$${Math.round(n / 1000).toLocaleString()}K`;
 export const fmtMoney = money;
 
@@ -33,12 +37,19 @@ export function estimate(r, lotPrice) {
     ["Insulation & drywall", gfa * 165],
     ["Interior: floors, kitchen, baths", gfa * 940],
     ["Plumbing, electrical, heating", gfa * 640],
-  ].map(([k, v]) => [k, Math.round(v / 100) * 100]);
+  ];
+  let extraValue = 0;
+  for (const f of st.features || []) {
+    const x = EXTRAS[f]; if (!x) continue;
+    const cost = f === "green_roof" ? foot * 260 : x[1];
+    items.push([`Extra: ${x[0]}`, cost]); extraValue += cost * x[2];
+  }
+  items.forEach((it, i) => items[i] = [it[0], Math.round(it[1] / 100) * 100]);
   const materials = items.reduce((s, [, v]) => s + v, 0);
   const labour = materials * 0.85, fees = (materials + labour) * 0.08;
   const build = (materials + labour + fees) * 1.10;          // plus 10% contingency
   const low = build * 0.88, high = build * 1.15;
-  const sell = [mainGfa * SELL_PER_M2[0] + extraGfa * SUITE_PER_M2[0], mainGfa * SELL_PER_M2[1] + extraGfa * SUITE_PER_M2[1]];
+  const sell = [mainGfa * SELL_PER_M2[0] + extraGfa * SUITE_PER_M2[0] + extraValue, mainGfa * SELL_PER_M2[1] + extraGfa * SUITE_PER_M2[1] + extraValue];
   const out = {gfa: Math.round(gfa), items, materials, labour: Math.round(labour), fees: Math.round(fees), contingency: Math.round(build - (materials + labour + fees)),
                build: Math.round(build), range: [Math.round(low), Math.round(high)], perM2: Math.round(build / gfa), sell: sell.map(Math.round)};
   if (lotPrice) {
