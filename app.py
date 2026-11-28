@@ -34,6 +34,39 @@ STATE = {"version": 0, "result": None, "client": "", "said": "", "reply": ""}
 _lock = threading.Lock()
 
 
+# ElevenLabs voice (American male). The key stays in .env on this computer; the browser only gets audio back.
+_TTS_CACHE = {}
+
+
+def tts(text):
+    import urllib.request
+    from checker.ai_client import load_env
+    env = load_env()
+    key = os.environ.get("ELEVENLABS_API_KEY") or env.get("ELEVENLABS_API_KEY", "")
+    voice = os.environ.get("ELEVENLABS_VOICE_ID") or env.get("ELEVENLABS_VOICE_ID") or "nPczCjzI2devNBz1zQrb"   # Brian
+    text = " ".join(str(text or "").split())[:400]
+    if not key or not text:
+        return None
+    if text in _TTS_CACHE:
+        return _TTS_CACHE[text]
+    req = urllib.request.Request(f"https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=mp3_44100_128",
+                                 data=json.dumps({"text": text, "model_id": "eleven_flash_v2_5",
+                                                  "voice_settings": {"stability": 0.5, "similarity_boost": 0.75}}).encode(),
+                                 headers={"xi-api-key": key, "Content-Type": "application/json", "Accept": "audio/mpeg"})
+    import ssl
+    try:
+        import certifi
+        ctx = ssl.create_default_context(cafile=certifi.where())
+    except ImportError:                                   # Mac Python without certificates: use the system ones
+        ctx = ssl.create_default_context(cafile="/etc/ssl/cert.pem") if os.path.isfile("/etc/ssl/cert.pem") else ssl.create_default_context()
+    with urllib.request.urlopen(req, timeout=15, context=ctx) as r:
+        audio = r.read()
+    if len(_TTS_CACHE) > 100:
+        _TTS_CACHE.clear()
+    _TTS_CACHE[text] = audio
+    return audio
+
+
 def store(result, client, said="", reply=""):
     with _lock:
         STATE.update(version=STATE["version"] + 1, result=result, client=client or "", said=said, reply=reply)
@@ -121,6 +154,16 @@ class Handler(BaseHTTPRequestHandler):
             body = self.read_json()
             if path == "/mcp":                   # VoiceOS connects here
                 return self.mcp(body)
+            if path == "/api/tts":               # ElevenLabs voice: text -> mp3
+                try:
+                    audio = tts(body.get("text"))
+                except Exception:
+                    audio = None
+                if not audio:
+                    return self.send({"error": "voice unavailable"}, status=503)
+                self.send_response(200); self.send_header("Content-Type", "audio/mpeg")
+                self.send_header("Content-Length", str(len(audio))); self.end_headers()
+                self.wfile.write(audio); return
             client = body.get("client")
             if path == "/api/design":            # size a design to fit the lot
                 from checker.studio import check

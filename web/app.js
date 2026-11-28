@@ -428,7 +428,23 @@ $("#lookup").onclick = async () => {
 
 // ---------------------------------------------------------------- voice + AI
 // ArchiDaddy talks back (the browser's built-in voice)
-function speak(text) {
+let voiceAudio = null;
+async function speak(text) {                              // ElevenLabs American male voice, with the browser voice as backup
+  if (!text) return;
+  try { speechSynthesis.cancel(); } catch (e) {}
+  if (voiceAudio) { voiceAudio.pause(); voiceAudio = null; }
+  try {
+    const r = await fetch("/api/tts", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({text: String(text).slice(0, 400)})});
+    if (r.ok) {
+      const url = URL.createObjectURL(await r.blob());
+      const a = new Audio(url); voiceAudio = a;
+      a.onended = () => URL.revokeObjectURL(url);
+      await a.play(); return;
+    }
+  } catch (e) {}
+  browserSpeak(text);
+}
+function browserSpeak(text) {
   try {
     if (!window.speechSynthesis || !text) return;
     speechSynthesis.cancel();
