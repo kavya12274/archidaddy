@@ -616,7 +616,11 @@ $("#bp-dl").onclick = () => {
 
 // ---------------------------------------------------------------- camera + loop
 let fly = null;
-function flyTo() { fly = {t: 0, from: camera.position.clone(), to: new THREE.Vector3(DP * 1.15, DP * 1.05, DP * 1.5)}; }
+function flyTo() {                                        // before the lot has loaded DP isn't known yet: use a typical 36 m lot
+  const dp = Number.isFinite(DP) && DP > 0 ? DP : 36;
+  if (![camera.position.x, camera.position.y, camera.position.z].every(Number.isFinite)) camera.position.set(60, 70, 90);
+  fly = {t: 0, from: camera.position.clone(), to: new THREE.Vector3(dp * 1.15, dp * 1.05, dp * 1.5)};
+}
 addEventListener("resize", () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight); labels.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); ao?.setSize(innerWidth, innerHeight);
@@ -628,6 +632,7 @@ function loop() {
   if (state.pulse > 0) { state.pulse -= dt; if (state.pulse <= 0) draw(); }
   if (state.anim) { state.anim.t += dt / .55; if (state.anim.t >= 1) state.anim = null; draw(); }
   controls.update();
+  if (!Number.isFinite(camera.position.x + camera.position.y + camera.position.z)) { camera.position.set(60, 70, 90); controls.target.set(0, 2, 0); controls.update(); }   // never get stuck on a broken camera
   composer.render();
   labels.render(scene, camera);
   requestAnimationFrame(loop);
