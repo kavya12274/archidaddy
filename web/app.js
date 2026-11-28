@@ -9,10 +9,12 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
+import { RGBELoader } from "three/addons/loaders/RGBELoader.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { makeBuilding, makeTree, makeHedge } from "/web/architecture.js";
 import { initExplore } from "/web/explore.js";
 import { initRealWorld } from "/web/realworld.js";
+import { blueprintSVG } from "/web/blueprint.js";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
@@ -79,6 +81,14 @@ composer.addPass(new OutputPass());
 scene.add(new THREE.HemisphereLight(0xfffaf0, 0x8f7f5c, 0.75));
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;   // reflections on glass
 scene.environmentIntensity = 0.55;
+// real outdoor sky light (a photographed sky, CC0 from Poly Haven): natural reflections and light; skipped if offline
+new RGBELoader().load("https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/kloofendal_48d_partly_cloudy_puresky_1k.hdr", (hdr) => {
+  hdr.mapping = THREE.EquirectangularReflectionMapping;
+  scene.environment = new THREE.PMREMGenerator(renderer).fromEquirectangular(hdr).texture;
+  scene.environmentIntensity = 0.75;
+}, undefined, () => {});
+// when the real materials arrive, redraw with them (and rebuild the neighbourhood)
+addEventListener("archidaddy-textures", () => { hoodKey = ""; draw(); });
 const sun = new THREE.DirectionalLight(0xfff3dd, 2.9);
 sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.radius = 3; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
 Object.assign(sun.shadow.camera, {left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 200});
@@ -271,7 +281,7 @@ setSun(15);
 // ---------------------------------------------------------------- talking to the rules
 let timer = null, inflight = 0;
 const CLIENT = "web-" + Math.random().toString(36).slice(2, 9);
-let seenVersion = 0, lastVos = null, lastReality = null;
+let seenVersion = 0, lastVos = null, lastReality = null, lastView = null;
 async function api(path, body) {
   if (body && typeof body === "object") body = {...body, client: CLIENT};
   const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
@@ -297,6 +307,7 @@ function take(r) {
   if (r.design) { state.design = r.design; try { localStorage.setItem("archidaddyDesign", JSON.stringify(state.design)); } catch (e) {} }
   draw(); panel(); parts(); realityPanel();
   if (document.body.classList.contains("real")) realworld.update(r);
+  if (document.body.classList.contains("blueprint")) drawBlueprint();
 }
 
 function panel() {
@@ -408,6 +419,15 @@ function reply(html) { const el = $("#reply"); el.innerHTML = html; el.style.dis
 async function design(said) {
   said = (said || "").trim();
   if (!said) return;
+  const bpm = /\b(blueprint|floor ?plan|site plan|plan view|elevation|orthographic|technical drawing)\b/i.exec(said);
+  if (bpm && !/\b(add|make|build|remove|bigger|smaller|storey)\b/i.test(said)) {
+    bpView = /front/i.test(said) ? "front" : /side/i.test(said) ? "side" : "plan";
+    document.querySelectorAll("[data-bp]").forEach(x => x.classList.toggle("on", x.dataset.bp === bpView));
+    setMode("blueprint"); $("#say").value = "";
+    reply(`<div class="who">📐 BLUEPRINT</div>Here's the ${bpView === "plan" ? "site plan" : bpView + " elevation"}, drawn to scale from your design.`);
+    speak(`Here's the ${bpView === "plan" ? "site plan" : bpView + " elevation"}.`);
+    return;
+  }
   if (explore.isMapCommand(said)) {                     // "show me lots in Leslieville", "cheapest lot", "design here"
     setMode("explore");
     reply(`<div class="who">EXPLORE TORONTO</div><div class="said">“${esc(said)}”</div>`);
@@ -507,11 +527,23 @@ const realworld = initRealWorld();
 function setMode(mode) {
   document.body.classList.toggle("explore", mode === "explore");
   document.body.classList.toggle("real", mode === "real");
+  document.body.classList.toggle("blueprint", mode === "blueprint");
+  if (mode === "blueprint") drawBlueprint();
   if (mode === "real") realworld.show(null, state.result);
   document.querySelectorAll(".modes button").forEach(b => b.classList.toggle("on", b.dataset.mode === mode));
   if (mode === "explore") explore.ensure().then(() => { explore.resize(); if (!document.body.dataset.explored) { document.body.dataset.explored = 1; explore.overview(true); } });
 }
 document.querySelectorAll(".modes button").forEach(b => b.onclick = () => setMode(b.dataset.mode));
+// ---------------------------------------------------------------- Blueprint (orthographic drawings)
+let bpView = "plan";
+function drawBlueprint() { $("#bp-svg").innerHTML = blueprintSVG(state.result, bpView); }
+document.querySelectorAll("[data-bp]").forEach(b => b.onclick = () => {
+  bpView = b.dataset.bp; document.querySelectorAll("[data-bp]").forEach(x => x.classList.toggle("on", x === b)); drawBlueprint();
+});
+$("#bp-dl").onclick = () => {
+  const blob = new Blob([blueprintSVG(state.result, bpView)], {type: "image/svg+xml"});
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `archidaddy-${bpView}.svg`; a.click();
+};
 $("#rw-left").onclick = () => realworld.rotate(-15);
 $("#rw-right").onclick = () => realworld.rotate(15);
 
@@ -539,13 +571,23 @@ setInterval(async () => {
   try {
     const st = await (await fetch("/api/state")).json();
     if (st.reality) state.reality = st.reality;           // the last Reality Check (kept on the server)
+    let handled = false;                                  // a view / reality request this round (not a design)
+    const vw = st.view;                                   // VoiceOS asked for a different view
+    if (lastView === null) lastView = vw ? vw.n : 0;      // first look: remember where we are, don't replay old requests
+    else if (vw && vw.n !== lastView) {
+      { if (vw.mode === "blueprint") { bpView = vw.sheet || "plan"; document.querySelectorAll("[data-bp]").forEach(x => x.classList.toggle("on", x.dataset.bp === bpView)); } setMode(vw.mode); }
+      lastView = vw.n; handled = true;
+      $("#vos").classList.remove("live"); $("#vos span").textContent = "VoiceOS · connected"; $("#orb").classList.remove("busy");
+      reply(`<div class="who">🎙 VOICEOS</div>${vw.mode === "blueprint" ? "Here's the drawing, to scale." : vw.mode === "real" ? "Here it is on the real street." : "Back to the 3D studio."}`);
+    }
     const ru = st.reality_ui;
-    if (ru && ru.n !== lastReality) { if (lastReality !== null) toggleReality(ru.show); lastReality = ru.n; }
+    if (lastReality === null) lastReality = ru ? ru.n : 0;
+    else if (ru && ru.n !== lastReality) { toggleReality(ru.show); lastReality = ru.n; handled = true; $("#vos").classList.remove("live"); $("#orb").classList.remove("busy"); }
     const v = st.voiceos;
     if (v) {
       const badge = $("#vos");
       badge.classList.add("on");
-      if (v.n !== lastVos && v.event === "heard" && seenVersion) {
+      if (v.n !== lastVos && v.event === "heard" && seenVersion && !handled) {
         badge.classList.add("live"); badge.querySelector("span").textContent = "VoiceOS · working…";
         reply(`<div class="who">🎙 VOICEOS HEARD</div><div class="said">“${esc(v.text)}”</div><span class="spinner"></span> Designing…`);
         $("#orb").classList.add("busy");

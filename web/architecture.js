@@ -63,12 +63,36 @@ const seamLight = canvasTex((g, w, h) => {
   g.fillStyle = "#e8e8e8"; g.fillRect(0, 0, w, h);
   for (let x = 0; x < w; x += 32) { g.fillStyle = "rgba(255,255,255,.6)"; g.fillRect(x, 0, 3, h); g.fillStyle = "rgba(0,0,0,.28)"; g.fillRect(x + 3, 0, 2, h); }
 });
+// ---------------------------------------------------------------- real photo-scanned materials (Poly Haven, CC0)
+// Loaded from the web; until they arrive (or if offline) the drawn textures above are used instead.
+const PH = "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/";
+const PBR_SETS = {
+  brick: ["red_brick_03/red_brick_03_diff_1k.jpg", "red_brick_03/red_brick_03_nor_gl_1k.jpg", "red_brick_03/red_brick_03_rough_1k.jpg", 1.4],
+  wood: ["brown_planks_05/brown_planks_05_diff_1k.jpg", "brown_planks_05/brown_planks_05_nor_gl_1k.jpg", "brown_planks_05/brown_planks_05_rough_1k.jpg", 1.8],
+  roof: ["grey_roof_01/grey_roof_01_diff_1k.jpg", "grey_roof_01/grey_roof_01_nor_gl_1k.jpg", "grey_roof_01/grey_roof_01_rough_1k.jpg", 2.2],
+};
+export const PBR = {};
+{
+  const loader = new THREE.TextureLoader(); loader.setCrossOrigin("anonymous");
+  for (const [name, [d, n, r, size]] of Object.entries(PBR_SETS)) {
+    const set = {size}, done = () => { if (set.map && set.normalMap && set.roughnessMap) { PBR[name] = set; cache.clear(); window.dispatchEvent(new Event("archidaddy-textures")); } };
+    const load = (file, key, srgb) => loader.load(PH + file, t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; set[key] = t; done(); }, undefined, () => {});
+    load(d, "map", true); load(n, "normalMap", false); load(r, "roughnessMap", false);
+  }
+}
+function pbrMaterial(name, w, h, tint) {                                         // a real material, tiled to the wall's size
+  const set = PBR[name]; if (!set) return null;
+  const rx = Math.max(.5, w / set.size), ry = Math.max(.5, h / set.size);
+  const rep = (t) => { const c = t.clone(); c.needsUpdate = true; c.repeat.set(rx, ry); return c; };
+  return new THREE.MeshStandardMaterial({map: rep(set.map), normalMap: rep(set.normalMap), roughnessMap: rep(set.roughnessMap),
+    normalScale: new THREE.Vector2(1.2, 1.2), color: tint ? new THREE.Color(tint) : 0xffffff, roughness: 1});
+}
 const cache = new Map();
 function cached(key, make) { if (!cache.has(key)) cache.set(key, make()); return cache.get(key); }
 const r1 = (v) => Math.max(.5, Math.round(v * 2) / 2);        // round texture repeats so materials can be reused
 const M = {
   stucco: () => cached("stucco", () => new THREE.MeshStandardMaterial({map: stucco, roughness: .92})),
-  cedar: (rx, ry) => cached(`cedar${r1(rx)}x${r1(ry)}`, () => { const t = cedar.clone(); t.needsUpdate = true; t.repeat.set(r1(rx), r1(ry)); return new THREE.MeshStandardMaterial({map: t, roughness: .78}); }),
+  cedar: (rx, ry) => cached(`cedar${r1(rx)}x${r1(ry)}${PBR.wood ? "p" : ""}`, () => pbrMaterial("wood", rx * 2.2, ry * 2.2, "#d9a675") || (() => { const t = cedar.clone(); t.needsUpdate = true; t.repeat.set(r1(rx), r1(ry)); return new THREE.MeshStandardMaterial({map: t, roughness: .78}); })()),
   roof: (rx = 1, ry = 1) => cached(`roof${r1(rx)}x${r1(ry)}`, () => { const t = seam.clone(); t.needsUpdate = true; t.repeat.set(r1(rx), r1(ry)); return new THREE.MeshStandardMaterial({map: t, roughness: .5, metalness: .35}); }),
   glass: new THREE.MeshPhysicalMaterial({color: 0x23353a, roughness: .05, metalness: .6, transmission: 0, reflectivity: .9, clearcoat: 1, clearcoatRoughness: .05, envMapIntensity: 1.6}),
   glassWarm: new THREE.MeshStandardMaterial({color: 0xffd9a0, emissive: 0xffb760, emissiveIntensity: .35, roughness: .3}),
@@ -77,11 +101,11 @@ const M = {
   concrete: new THREE.MeshStandardMaterial({color: 0xcfc8ba, roughness: .95}),
   deck: () => cached("deck", () => new THREE.MeshStandardMaterial({map: deck, roughness: .85})),
   rail: new THREE.MeshStandardMaterial({color: 0x1d2420, roughness: .4, metalness: .6}),
-  brick: (rx, ry) => cached(`brick${r1(rx)}x${r1(ry)}`, () => { const t = brick.clone(); t.needsUpdate = true; t.repeat.set(r1(rx), r1(ry)); return new THREE.MeshStandardMaterial({map: t, roughness: .9}); }),
+  brick: (rx, ry) => cached(`brick${r1(rx)}x${r1(ry)}${PBR.brick ? "p" : ""}`, () => pbrMaterial("brick", rx * 1.6, ry * 1.6) || (() => { const t = brick.clone(); t.needsUpdate = true; t.repeat.set(r1(rx), r1(ry)); return new THREE.MeshStandardMaterial({map: t, roughness: .9}); })()),
   charcoal: (rx, ry) => cached(`char${r1(rx)}x${r1(ry)}`, () => { const t = charcoal.clone(); t.needsUpdate = true; t.repeat.set(r1(rx), r1(ry)); return new THREE.MeshStandardMaterial({map: t, roughness: .55, metalness: .25}); }),
   white: () => cached("white", () => new THREE.MeshStandardMaterial({color: 0xf7f4ee, roughness: .85})),
   paint: (hex, rx, ry) => cached(`paint${hex}${r1(rx)}x${r1(ry)}`, () => { const t = lap.clone(); t.needsUpdate = true; t.repeat.set(1, r1(ry)); return new THREE.MeshStandardMaterial({map: t, color: new THREE.Color(hex), roughness: .75}); }),
-  shingles: (hex, rx, ry) => cached(`sh${hex}${r1(rx)}x${r1(ry)}`, () => { const t = shingle.clone(); t.needsUpdate = true; t.repeat.set(r1(rx), r1(ry)); return new THREE.MeshStandardMaterial({map: t, color: new THREE.Color(hex), roughness: .95}); }),
+  shingles: (hex, rx, ry) => cached(`sh${hex}${r1(rx)}x${r1(ry)}${PBR.roof ? "p" : ""}`, () => pbrMaterial("roof", rx * 1.4, ry * 1.4, hex && hex !== "#4a4d50" ? hex : null) || (() => { const t = shingle.clone(); t.needsUpdate = true; t.repeat.set(r1(rx), r1(ry)); return new THREE.MeshStandardMaterial({map: t, color: new THREE.Color(hex), roughness: .95}); })()),
   metal: (hex, rx, ry) => cached(`mt${hex}${r1(rx)}x${r1(ry)}`, () => { const t = seamLight.clone(); t.needsUpdate = true; t.repeat.set(r1(rx), r1(ry)); return new THREE.MeshStandardMaterial({map: t, color: new THREE.Color(hex), roughness: .45, metalness: .35}); }),
   trim: (hex) => cached(`trim${hex}`, () => new THREE.MeshStandardMaterial({color: new THREE.Color(hex), roughness: .5, metalness: hex === "#1d2420" ? .5 : .1})),
   leaf: [0x4f7a46, 0x5f8b4f, 0x3f6b3a, 0x6c955a].map(c => new THREE.MeshStandardMaterial({color: c, roughness: .9, flatShading: true})),

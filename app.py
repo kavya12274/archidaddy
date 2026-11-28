@@ -147,6 +147,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/reality":           # VoiceOS: show / hide the Reality Check in the web app
                 STATE["reality_ui"] = {"n": (STATE.get("reality_ui") or {}).get("n", 0) + 1, "show": bool(body.get("show", True))}
                 return self.send({"ok": True, "reality": STATE.get("reality")})
+            if path == "/api/view":              # VoiceOS: switch the web app's view (blueprint, real world, design)
+                STATE["view"] = {"n": (STATE.get("view") or {}).get("n", 0) + 1, "mode": body.get("mode", "blueprint"), "sheet": body.get("sheet", "plan")}
+                return self.send({"ok": True})
             if path == "/api/voiceos":           # VoiceOS status for the web app: connected / heard "..."
                 import time
                 STATE["voiceos"] = {"t": time.time(), "event": body.get("event"), "text": body.get("text", ""),

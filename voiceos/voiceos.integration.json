@@ -102,6 +102,36 @@
       }
     },
     {
+      "name": "show_view",
+      "title": "Show a view",
+      "description": "Use when the user asks to see the blueprint, site plan, floor plan, front or side elevation, the real-world street view, or to go back to the 3D design.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "view": {
+            "type": "string",
+            "enum": [
+              "blueprint",
+              "real",
+              "design"
+            ]
+          },
+          "sheet": {
+            "type": "string",
+            "enum": [
+              "plan",
+              "front",
+              "side"
+            ],
+            "description": "For blueprint: which drawing."
+          }
+        },
+        "required": [
+          "view"
+        ]
+      }
+    },
+    {
       "name": "auto_fit_design",
       "title": "Auto-fit the design",
       "description": "Use when the user asks to fix, auto-fit, or make the design work. Shrinks only the parts that don't fit the lot, keeping everything else as big as possible.",
