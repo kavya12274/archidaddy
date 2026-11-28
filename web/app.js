@@ -1,0 +1,539 @@
+// ArchiDaddy: your AI architect. Design a Toronto home project in 3D. The rules are drawn as a glowing "legal envelope",
+// and every change (slider, voice or AI) goes to /api/design, which sizes the design to fit the lot
+// and runs the real rules engine. The AI never decides what's legal.
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { makeBuilding, makeTree, makeHedge } from "/web/architecture.js";
+import { initExplore } from "/web/explore.js";
+import { initRealWorld } from "/web/realworld.js";
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const fmt = (n, d = 1) => (n === null || n === undefined) ? "–" : (+n).toFixed(d).replace(/\.0+$/, "");
+const COLORS = {house: 0xf1e9d6, addition: 0x9bb89a, suite: 0xd9b98a};   // ivory stone, sage, sand
+const NAMES = {house: "Main house", addition: "Rear addition", suite: "Garden suite"};
+const SLIDERS = {
+  house: [["depth", "Depth", 6, 26, .5, "m"], ["storeys", "Storeys", 1, 3, 1, ""], ["height", "Height", 4, 13, .1, "m"], ["front", "From the street", 3, 12, .1, "m"], ["side", "From the sides", .5, 3, .1, "m"]],
+  addition: [["depth", "Depth", 1, 14, .25, "m"], ["storeys", "Storeys", 1, 2, 1, ""], ["height", "Height", 3, 10, .1, "m"]],
+  suite: [["width", "Width", 3, 14, .25, "m"], ["depth", "Depth", 3, 14, .25, "m"], ["storeys", "Storeys", 1, 2, 1, ""], ["height", "Height", 3, 8, .1, "m"]],
+};
+
+const GHOST = 0xE4572E;
+const state = {reality: null, showReality: false, design: {lot: {}, house: {front: 6, side: 1.2, depth: 12, storeys: 2, height: 9}, addition: null, suite: null},
+               result: null, selected: "house", lastChanges: [], pulse: 0};
+try { const saved = JSON.parse(localStorage.getItem("archidaddyDesign") || "null"); if (saved && saved.house) state.design = saved; } catch (e) {}
+
+// ---------------------------------------------------------------- 3D setup
+const host = $("#scene");
+const renderer = new THREE.WebGLRenderer({antialias: true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+host.appendChild(renderer.domElement);
+const labels = new CSS2DRenderer();
+labels.setSize(innerWidth, innerHeight);
+Object.assign(labels.domElement.style, {position: "fixed", inset: "0", pointerEvents: "none"});
+host.appendChild(labels.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xf3ecdc);
+scene.fog = new THREE.Fog(0xf3ecdc, 80, 210);
+const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.1, 600);
+camera.position.set(60, 70, 90);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.maxPolarAngle = Math.PI * 0.47; controls.minDistance = 12; controls.maxDistance = 140;
+controls.target.set(0, 2, 0);
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.12, 0.4, 0.95);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+scene.add(new THREE.HemisphereLight(0xfffaf0, 0x8f7f5c, 0.75));
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;   // reflections on glass
+scene.environmentIntensity = 0.55;
+const sun = new THREE.DirectionalLight(0xfff3dd, 2.9);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, {left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 200});
+scene.add(sun, sun.target);
+
+// ground, street and neighbours (context)
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({color: 0xefe6d1, roughness: 1}));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const grid = new THREE.GridHelper(400, 200, 0xcdb98e, 0xd8c7a1); grid.position.y = 0.01; scene.add(grid);
+const world = new THREE.Group(); scene.add(world);
+
+function mat(color, opts = {}) { return new THREE.MeshStandardMaterial({color, roughness: .55, metalness: .1, ...opts}); }
+function edgeLines(geo, color, opacity = 1) {
+  return new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({color, transparent: opacity < 1, opacity}));
+}
+function label(text, cls = "") { const d = document.createElement("div"); d.className = "lbl " + cls; d.textContent = text; return new CSS2DObject(d); }
+function clear(g) { while (g.children.length) { const c = g.children.pop(); c.traverse(o => { if (o.element) o.element.remove(); o.geometry?.dispose?.(); }); } }
+
+// lot coords (x across, y back from street) -> three (X right, Z toward the street)
+let FR = 12, DP = 36;
+const X = (x) => x - FR / 2, Z = (y) => DP / 2 - y;
+
+function box(x0, x1, y0, y1, h, color, opts = {}) {
+  const w = x1 - x0, d = y1 - y0;
+  const geo = new THREE.BoxGeometry(w, h, d);
+  const m = new THREE.Mesh(geo, opts.material || mat(color, opts));
+  m.position.set(X(x0) + w / 2, h / 2, Z(y0) - d / 2);
+  m.castShadow = true; m.receiveShadow = true;
+  return m;
+}
+
+function shownBoxes() {                    // boxes in mid-animation (grow/shrink smoothly to the new legal size)
+  const r = state.result, a = state.anim;
+  if (!a) return r.boxes;
+  const e = 1 - Math.pow(1 - Math.min(1, a.t), 3);
+  return r.boxes.map(b => {
+    const f = a.from.find(x => x.part === b.part);
+    if (!f) return {...b, h: b.h * e};
+    const L = (k) => f[k] + (b[k] - f[k]) * e;
+    return {...b, x0: L("x0"), x1: L("x1"), y0: L("y0"), y1: L("y1"), h: L("h")};
+  });
+}
+function draw() {
+  const r = state.result;
+  clear(world);
+  if (!r || !r.envelope || r.envelope.stop) return;
+  const env = r.envelope;
+  FR = env.lot.frontage; DP = env.lot.depth;
+  // street + sidewalk
+  const street = new THREE.Mesh(new THREE.PlaneGeometry(200, 10), mat(0xcbbd9f)); street.rotation.x = -Math.PI / 2; street.position.set(0, 0.02, DP / 2 + 7); street.receiveShadow = true; world.add(street);
+  for (let i = -6; i <= 6; i++) { const dash = new THREE.Mesh(new THREE.PlaneGeometry(2.4, .2), new THREE.MeshBasicMaterial({color: 0xf8f4ea})); dash.rotation.x = -Math.PI / 2; dash.position.set(i * 6, .03, DP / 2 + 7); world.add(dash); }
+  const l1 = label("STREET", "dim"); l1.position.set(-FR / 2 - 6, .2, DP / 2 + 7); world.add(l1);
+  // neighbours: ghost houses on both sides
+  for (const side of [-1, 1]) {
+    const n = box(0, FR - 2.4, 6, 20, 8.5, 0xe9dfc8, {transparent: true, opacity: .28});
+    n.position.x += side * (FR + 1.2); n.castShadow = true; world.add(n);
+    const e = edgeLines(n.geometry, 0xb8995f, .35); e.position.copy(n.position); world.add(e);
+  }
+  // the lot (glowing outline) and grass
+  const lawn = new THREE.Mesh(new THREE.PlaneGeometry(FR, DP), mat(0x7fa274, {roughness: 1}));
+  lawn.rotation.x = -Math.PI / 2; lawn.position.y = .04; lawn.receiveShadow = true; world.add(lawn);
+  const pts = [[0, 0], [FR, 0], [FR, DP], [0, DP], [0, 0]].map(([x, y]) => new THREE.Vector3(X(x), .08, Z(y)));
+  world.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({color: 0x2F5D46})));
+  const ll = label(`${fmt(FR)} m × ${fmt(DP)} m lot · ${env.lot.label}`, "dim"); ll.position.set(0, .2, Z(-1.2)); world.add(ll);
+
+  // the legal envelope: where the main house is allowed to be (glowing, see-through)
+  const m = env.main;
+  const hit = state.pulse > 0;
+  const envColor = hit ? 0xD9A441 : 0x2F5D46;
+  const shell = box(m.x0, m.x1, m.y0, m.y1, m.h, envColor, {material: new THREE.MeshBasicMaterial({color: envColor, transparent: true, opacity: hit ? .1 : .035, depthWrite: false})});
+  shell.castShadow = false; shell.receiveShadow = false; world.add(shell);
+  const se = edgeLines(shell.geometry, envColor, .95); se.position.copy(shell.position); world.add(se);
+  const fp = new THREE.Mesh(new THREE.PlaneGeometry(m.x1 - m.x0, m.y1 - m.y0), new THREE.MeshBasicMaterial({color: 0x2d6a47, transparent: true, opacity: .08}));
+  fp.rotation.x = -Math.PI / 2; fp.position.set(X(m.x0) + (m.x1 - m.x0) / 2, .06, Z(m.y0) - (m.y1 - m.y0) / 2); world.add(fp);
+  const rr = m.rules;
+  const lh = label(`max height ${fmt(m.h)} m`); lh.position.set(X(m.x1), m.h + .4, Z(m.y0)); world.add(lh);
+  const backRule = m.why_back === "depth" && rr.depth ? rr.depth : rr.rear;
+  const lb = label(`build line · ${fmt(m.y1 - m.y0)} m deep`); lb.position.set(0, .6, Z(m.y1) - .3); world.add(lb);
+  const ls = label(`${fmt(m.x0)} m side yard`, "dim"); ls.position.set(X(m.x0 / 2), .3, Z(m.y0 + 2)); world.add(ls);
+  const lf = label(`${fmt(m.y0)} m front yard`, "dim"); lf.position.set(X(FR / 2), .3, Z(m.y0 / 2)); world.add(lf);
+
+  // garden suite zone (only shown when there's a suite)
+  if (r.design.suite) {
+    const s = env.suite, hs = r.design.suite.storeys >= 2 ? s.h2 : s.h1;
+    const zone = box(s.x0, s.x1, (r.boxes.find(b => b.part === "suite")?.y0 ?? s.y1 - 6), s.y1, hs, 0xb8995f,
+                     {material: new THREE.MeshBasicMaterial({color: 0xb8995f, transparent: true, opacity: .08, depthWrite: false})});
+    zone.castShadow = false; world.add(zone);
+    const ze = edgeLines(zone.geometry, 0x9a7a3c, .8); ze.position.copy(zone.position); world.add(ze);
+  }
+
+  // the design itself
+  const failing = new Set(r.results.filter(x => x.status === "FAIL").map(x => x.part));
+  for (const b of shownBoxes()) {
+    const bad = (b.part === "suite" ? failing.has("Garden suite") : failing.has("Main house"));
+    world.add(makeBuilding(b.part, b, X, Z, {bad, selected: state.selected === b.part, style: r.design.style || {}}));
+    const tag = label(`${NAMES[b.part]} · ${fmt(b.x1 - b.x0)}×${fmt(b.y1 - b.y0)} m · ${fmt(b.h)} m`, bad ? "hit" : "");
+    tag.position.set(X(b.x0) + (b.x1 - b.x0) / 2, b.h + 1.6, Z(b.y0) - (b.y1 - b.y0) / 2); world.add(tag);
+  }
+  // landscaping: street trees, back-yard trees and a hedge along the side lines
+  if (!state.anim) {
+    const back = Math.max(...r.boxes.map(b => b.y1)), suiteB = r.boxes.find(b => b.part === "suite");
+    world.add(makeTree(X(1.2), Z(-1.5), 1.1, 0), makeTree(X(FR - 1.2), Z(-1.5), 0.95, 1));
+    if (!suiteB || suiteB.x0 > 2.2) world.add(makeTree(X(1.4), Z(Math.min(DP - 2, back + (DP - back) * .55)), .9, 2));
+    if (DP - back > 9) world.add(makeTree(X(FR - 1.6), Z(back + 3.5), .75, 3));
+    world.add(makeHedge(X(.3), Z(back + .5), X(.3), Z(DP - .4)), makeHedge(X(FR - .3), Z(back + .5), X(FR - .3), Z(DP - .4)));
+  }
+  // Reality Check: the unchecked AI's proposal as a dashed orange-red ghost, solid where it pokes outside
+  const rc = state.reality;
+  if (state.showReality && rc && rc.unchecked) {
+    const u = rc.unchecked, e = rc.envelope, grp = new THREE.Group();
+    const geo = new THREE.BoxGeometry(u.x1 - u.x0, u.h, u.y1 - u.y0);
+    const pos = new THREE.Vector3(X(u.x0) + (u.x1 - u.x0) / 2, u.h / 2, Z(u.y0) - (u.y1 - u.y0) / 2);
+    const body = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({color: GHOST, transparent: true, opacity: .15, depthWrite: false}));
+    body.position.copy(pos); grp.add(body);
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineDashedMaterial({color: GHOST, dashSize: .6, gapSize: .4}));
+    edges.computeLineDistances(); edges.position.copy(pos); grp.add(edges);
+    const solid = new THREE.MeshStandardMaterial({color: GHOST, transparent: true, opacity: .7, depthWrite: false});
+    const slab = (x0, x1, h0, h1, y0, y1) => {            // lot coords: x across, y back from street
+      if (x1 - x0 < .05 || h1 - h0 < .05 || y1 - y0 < .05) return;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, h1 - h0, y1 - y0), solid);
+      m.position.set(X(x0) + (x1 - x0) / 2, (h0 + h1) / 2, Z(y0) - (y1 - y0) / 2); grp.add(m);
+    };
+    slab(u.x0, Math.min(u.x1, e.x0), 0, u.h, u.y0, u.y1);        // left
+    slab(Math.max(u.x0, e.x1), u.x1, 0, u.h, u.y0, u.y1);        // right
+    slab(u.x0, u.x1, 0, u.h, u.y0, Math.min(u.y1, e.y0));        // toward the house / street
+    slab(u.x0, u.x1, 0, u.h, Math.max(u.y0, e.y1), u.y1);        // past the back
+    slab(u.x0, u.x1, e.h, u.h, u.y0, u.y1);                      // too tall
+    world.add(grp);
+    const t = label(`✗ Unchecked AI · ${u.area_m2} m²`, "ghost"); t.position.set(pos.x, u.h + 1.2, pos.z); world.add(t);
+  }
+  // where the law pushed back: a bright tag on the limit
+  for (const c of state.lastChanges.slice(0, 3)) {
+    const b = r.boxes.find(x => x.part === c.part) || r.boxes[0];
+    const t = label(`↺ ${c.what} ${fmt(c.asked)} → ${fmt(c.allowed)} m${c.why ? " · " + c.why : ""}`, "hit");
+    t.position.set(X(b.x1) + 1.5, Math.max(2, b.h * .6), Z(b.y1)); world.add(t);
+  }
+}
+
+// ---------------------------------------------------------------- the sun (Toronto, June 21)
+function setSun(hour) {
+  const lat = 43.65 * Math.PI / 180, dec = 23.44 * Math.PI / 180, H = (hour - 13.3) * 15 * Math.PI / 180;   // ~1:20 pm solar noon in EDT
+  const el = Math.asin(Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(H));
+  let az = Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(lat) - Math.tan(dec) * Math.cos(lat));   // from south, + = west
+  const r = 90;
+  // the street side (+Z) faces south
+  sun.position.set(-Math.sin(az) * Math.cos(el) * r, Math.max(2, Math.sin(el) * r), Math.cos(az) * Math.cos(el) * r);   // east = +X, west = -X
+  sun.intensity = el > 0 ? 0.9 + 2.4 * Math.sin(el) : 0.2;
+  const hh = Math.floor(hour), mm = Math.round((hour - hh) * 60);
+  $("#sunt").textContent = `${((hh + 11) % 12) + 1}:${String(mm).padStart(2, "0")} ${hh < 12 ? "am" : "pm"}`;
+}
+$("#sunh").addEventListener("input", e => setSun(+e.target.value));
+setSun(15);
+
+// ---------------------------------------------------------------- talking to the rules
+let timer = null, inflight = 0;
+const CLIENT = "web-" + Math.random().toString(36).slice(2, 9);
+let seenVersion = 0, lastVos = null, lastReality = null;
+async function api(path, body) {
+  if (body && typeof body === "object") body = {...body, client: CLIENT};
+  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const j = await r.json();
+  if (j.error) throw new Error(j.error);
+  return j;
+}
+function schedule(ms = 120) { clearTimeout(timer); timer = setTimeout(runCheck, ms); }
+async function runCheck() {
+  const id = ++inflight;
+  try {
+    const r = await api("/api/design", {design: state.design});
+    if (id !== inflight) return;
+    take(r);
+  } catch (e) { $("#verdict").textContent = "Couldn't reach the design engine: " + e.message; }
+}
+function take(r) {
+  if (r.reality !== undefined) state.reality = r.reality;     // only AI designs carry a Reality Check
+  if (state.result?.boxes && r.boxes) state.anim = {from: state.result.boxes, t: 0};
+  state.result = r;
+  state.lastChanges = r.changes || [];
+  if (state.lastChanges.length) state.pulse = 1.4;
+  if (r.design) { state.design = r.design; try { localStorage.setItem("archidaddyDesign", JSON.stringify(state.design)); } catch (e) {} }
+  draw(); panel(); parts(); realityPanel();
+  if (document.body.classList.contains("real")) realworld.update(r);
+}
+
+function panel() {
+  const r = state.result;
+  if (!r) return;
+  if (r.stop) { $("#verdict").textContent = r.stop; $("#tiles").innerHTML = ""; $("#list").innerHTML = ""; return; }
+  const c = r.counts || {};
+  const fails = c.FAIL || 0;
+  $("#verdict").innerHTML = fails ? `<span style="color:#b5483a">${fails} thing${fails > 1 ? "s" : ""} to adjust</span>`
+    : `<span style="color:#2d7a4f">Ready: everything fits your lot</span>`;
+  $("#tiles").innerHTML = [["FAIL", "to fix"], ["NEED MORE INFO", "need info"], ["FLAG", "follow up"], ["PASS", "followed"]]
+    .map(([k, w]) => `<div class="tile ${k.split(" ")[0]}"><b>${c[k] || 0}</b><span>${w}</span></div>`).join("");
+  const s = r.stats || {};
+  $("#stats").innerHTML = [["Floor area", `${fmt(s.gfa, 0)} m²`], ["Lot coverage", `${fmt(s.coverage)}%`], ["FSI", fmt(s.fsi, 2)],
+    ["Back yard", `${fmt(s.rear_yard)} m`], ["Footprint", `${fmt(s.footprint, 0)} m²`], ["Storeys", Math.max(...(r.boxes || [{storeys: 0}]).map(b => b.storeys))]]
+    .map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join("");
+  $("#solve").style.display = fails ? "block" : "none";
+  const solved = (r.solved || []).map(st => `<div class="push" style="border-color:#2d7a4f;background:#e5f0e4"><b style="color:#2d7a4f">Auto-fit:</b>
+      ${esc(NAMES[st.part])} ${esc(st.change)}</div>`).join("");
+  const push = solved + state.lastChanges.map(ch => `<div class="push"><b>Adjusted to fit:</b> ${esc(NAMES[ch.part] || ch.part)} ${esc(ch.what)}
+      ${ch.what === "removed" ? "" : `${fmt(ch.asked)} → <b>${fmt(ch.allowed)} m</b>`}<br><span class="mono" style="font-size:11px;color:#6b705f">${esc(ch.why)}</span></div>`).join("");
+  // Only design-language messages reach the screen (no legal / code wording, no rule codes)
+  const BANNED = /\b(legal|illegal|by-?laws?|zoning|zoned|permits?|permitted|committee|variance|province|ontario|authority|ESA|exempt)\b|\b[A-Z]{1,3}-\d{2}\b/i;
+  const clean = (list, bad) => list.flatMap(x => !BANNED.test(x.message) ? [x]
+    : bad ? [{...x, message: `${x.part === "Garden suite" ? "The garden suite" : "The main house"} doesn't fit your lot yet. Try ✦ Auto-fit.`}] : []);
+  const rows = (list) => list.map(x => `<div class="r"><span class="chip ${x.status.split(" ")[0]}">${x.status === "NEED MORE INFO" ? "INFO" : x.status}</span>
+      <div>${esc(x.message)}<small>${esc(x.part)}</small></div></div>`).join("");
+  const res = r.results || [];
+  const bad = clean(res.filter(x => x.status === "FAIL"), true), need = [], pass = clean(res.filter(x => x.status === "PASS"), false);
+  $("#list").innerHTML = push + (bad.length ? `<div class="sect">To adjust</div>${rows(bad)}` : "")
+    + `<div class="sect">Fits (${pass.length})</div>${rows(pass)}`;
+}
+
+function parts() {
+  const d = state.design, cut = new Set(state.lastChanges.map(c => c.part + "." + c.what.split(" ")[0]));
+  const html = ["house", "addition", "suite"].filter(p => d[p]).map(p => `
+    <div class="part ${state.selected === p ? "sel" : ""}" data-part="${p}">
+      <div class="top"><span class="swatch" style="background:#${COLORS[p].toString(16).padStart(6, "0")}"></span><b>${NAMES[p]}</b>
+        ${p !== "house" ? `<button class="x" data-remove="${p}" title="Remove">×</button>` : ""}</div>
+      ${SLIDERS[p].map(([k, lab, mn, mx, st, u]) => `<div class="slider"><div class="lab"><span>${lab}</span>
+        <span class="v ${cut.has(p + "." + k) ? "cut" : ""}">${fmt(d[p][k], st < 1 ? 2 : 0)}${u ? " " + u : ""}</span></div>
+        <input type="range" min="${mn}" max="${mx}" step="${st}" value="${d[p][k] ?? mn}" data-k="${k}" data-p="${p}"></div>`).join("")}
+    </div>`).join("");
+  $("#partlist").innerHTML = html;
+  $("#add-addition").style.display = d.addition ? "none" : "";
+  $("#add-suite").style.display = d.suite ? "none" : "";
+}
+$("#partlist").addEventListener("click", e => {
+  const rm = e.target.closest("[data-remove]");
+  if (rm) { state.design[rm.dataset.remove] = null; state.selected = "house"; schedule(0); return; }
+  const p = e.target.closest(".part");
+  if (p && !e.target.matches("input")) { state.selected = p.dataset.part; parts(); draw(); }
+});
+$("#partlist").addEventListener("input", e => {
+  if (!e.target.matches("input[type=range]")) return;
+  const {p, k} = e.target.dataset, v = +e.target.value;
+  state.design[p][k] = v;
+  e.target.parentElement.querySelector(".v").textContent = fmt(v, +e.target.step < 1 ? 2 : 0) + (k === "storeys" ? "" : " m");
+  schedule(90);
+});
+$("#add-addition").onclick = () => { state.design.addition = {depth: 4, storeys: 1, height: 3.6}; state.selected = "addition"; schedule(0); };
+$("#add-suite").onclick = () => { state.design.suite = {width: 6, depth: 6, storeys: 2, height: 6}; state.selected = "suite"; schedule(0); };
+
+// lot size + address
+function lotUI() {
+  const lot = {...(state.result?.design?.lot || state.design.lot)};
+  $("#fr").value = lot.lot_frontage ?? 12; $("#dp").value = lot.lot_depth ?? 36;
+  const tags = [lot.zone_label || lot.zone, lot.ht && lot.ht !== "none" ? `HT ${lot.ht} m` : null, lot.st && lot.st !== "none" ? `ST ${lot.st}` : null,
+                lot.in_hcd ? "Heritage district" : null, lot.trca ? "TRCA area" : null].filter(Boolean);
+  $("#lotline").innerHTML = tags.map((t, i) => `<span class="tag ${i > 2 ? "warn" : ""}">${esc(t)}</span>`).join("");
+}
+for (const id of ["fr", "dp"]) $("#" + id).addEventListener("change", () => {
+  const fr = +$("#fr").value, dp = +$("#dp").value;
+  state.design.lot = {...state.design.lot, lot_frontage: fr, lot_depth: dp, lot_area: Math.round(fr * dp * 10) / 10};
+  schedule(0);
+});
+$("#lookup").onclick = async () => {
+  const address = $("#address").value.trim();
+  if (!address) return;
+  $("#lookup").textContent = "…";
+  try {
+    const r = await api("/api/lookup", {address});
+    state.design.lot = {...state.design.lot, ...(r.values || {})};
+    if (r.point) realworld.setLocation({lat: r.point.lat, lng: r.point.lon});
+    reply(`<div class="who">YOUR LOT</div>${esc(r.summary || "")}<br><span class="note">${(r.messages || []).map(esc).join(" · ")}</span>`);
+    await runCheck(); lotUI(); flyTo();
+  } catch (e) { reply(esc(e.message)); }
+  $("#lookup").textContent = "Look up";
+};
+
+// ---------------------------------------------------------------- voice + AI
+// ArchiDaddy talks back (the browser's built-in voice)
+function speak(text) {
+  try {
+    if (!window.speechSynthesis || !text) return;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(String(text).replace(/\s+/g, " ").slice(0, 400));
+    const v = speechSynthesis.getVoices().find(v => /en-(CA|GB|US)/.test(v.lang) && /Samantha|Daniel|Karen|Google|Natural/i.test(v.name))
+           || speechSynthesis.getVoices().find(v => /^en/.test(v.lang));
+    if (v) u.voice = v;
+    u.rate = 1.03; u.pitch = 1;
+    speechSynthesis.speak(u);
+  } catch (e) {}
+}
+function reply(html) { const el = $("#reply"); el.innerHTML = html; el.style.display = "block"; clearTimeout(el._t); el._t = setTimeout(() => el.style.display = "none", 14000); }
+async function design(said) {
+  said = (said || "").trim();
+  if (!said) return;
+  if (explore.isMapCommand(said)) {                     // "show me lots in Leslieville", "cheapest lot", "design here"
+    setMode("explore");
+    reply(`<div class="who">EXPLORE TORONTO</div><div class="said">“${esc(said)}”</div>`);
+    $("#say").value = "";
+    return explore.command(said);
+  }
+  $("#orb").classList.add("busy");
+  reply(`<div class="who">DESIGNING…</div><div class="said">“${esc(said)}”</div>`);
+  try {
+    const r = await api("/api/ai/design", {said, design: state.design});
+    const changes = r.changes || [];
+    take(r);
+    const cost = r.ai?.cost_usd != null ? ` · this cost $${r.ai.cost_usd.toFixed(4)}` : "";
+    reply(`<div class="who">AI DESIGNER${cost}</div><div class="said">“${esc(said)}”</div>${esc(r.reply || "Done.")}
+      ${changes.length ? `<div style="margin-top:8px;color:#a8741d">↺ I adjusted ${changes.length} thing${changes.length > 1 ? "s" : ""}: ${changes.map(c => `${esc(NAMES[c.part] || c.part)} ${esc(c.what)} ${c.what === "removed" ? "" : `→ ${fmt(c.allowed)} m`}`).join("; ")}</div>` : ""}
+      ${(r.ai_dropped || []).length ? `<div class="note" style="margin-top:6px">Ignored ${(r.ai_dropped || []).length} AI suggestion(s) that weren't in what you said.</div>` : ""}`);
+    $("#say").value = "";
+    speak((r.reply || "Done.") + (changes.length ? ` I adjusted ${changes.length} thing${changes.length > 1 ? "s" : ""} so it fits your lot.` : ""));
+  } catch (e) { reply(`<div class="who">AI DESIGNER</div>${esc(e.message)}`); }
+  $("#orb").classList.remove("busy");
+}
+$("#go").onclick = () => design($("#say").value);
+$("#solve").onclick = async () => {
+  $("#solve").textContent = "Fitting your design…";
+  try {
+    const r = await api("/api/autofit", {design: state.design});
+    take(r);
+    reply(`<div class="who" style="color:#2d7a4f">AUTO-FIT</div>Kept it as big as your lot allows: ${(r.solved || []).map(st => `${esc(NAMES[st.part])} ${esc(st.change)}`).join("; ") || "nothing needed to change"}.`);
+  } catch (e) { reply(esc(e.message)); }
+  $("#solve").textContent = "✦ Auto-fit my design";
+};
+$("#say").addEventListener("keydown", e => { if (e.key === "Enter") design($("#say").value); });
+
+// Voice: one small adapter, so a different speech service (e.g. Voice OS) can plug in without touching the rest.
+// A provider is {name, start(onPartial, onFinal, onEnd), stop()}. Set window.ArchiVoice to use another one.
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const browserVoice = SR && {
+  name: "browser", rec: null,
+  start(onPartial, onFinal, onEnd) {
+    const rec = this.rec = new SR(); rec.lang = "en-CA"; rec.interimResults = true; rec.continuous = false;
+    let finalText = "";
+    rec.onresult = (e) => { let t = ""; for (const r of e.results) { t += r[0].transcript; if (r.isFinal) finalText = t; } onPartial(t); };
+    rec.onend = () => onEnd(finalText);
+    rec.onerror = () => onEnd("");
+    rec.start();
+  },
+  stop() { this.rec?.stop(); },
+};
+const VOICE = window.ArchiVoice || browserVoice;
+$("#vsrc").textContent = "voice: VoiceOS";
+let listening = false;
+function talk() {
+  if (!VOICE) { reply("Voice isn't available in this browser. Type your idea instead (Chrome and Safari support voice)."); $("#say").focus(); return; }
+  if (listening) { VOICE.stop(); return; }
+  listening = true; $("#orb").classList.add("on"); $("#say").value = ""; $("#say").placeholder = "Listening…";
+  VOICE.start(t => { $("#say").value = t; }, null, (finalText) => {
+    listening = false; $("#orb").classList.remove("on");
+    $("#say").placeholder = "Tell me your idea…";
+    const text = (finalText || $("#say").value).trim();
+    if (text) design(text);
+  });
+}
+$("#orb").onclick = () => {
+  reply(`<div class="who">🎙 TALK WITH VOICEOS</div>Double-tap your VoiceOS key (usually fn) and say <b>“ArchiDaddy, …”</b>, for example “ArchiDaddy, add a two-storey garden suite for my parents” or “ArchiDaddy, show me the cheapest lot in Leslieville”. Your design updates here live.`);
+};
+
+
+// ---------------------------------------------------------------- Design / Explore Toronto
+const explore = initExplore({
+  speak, reply,
+  onDesignHere: (d, lot) => {
+    realworld.setLocation({lat: lot.lat, lng: lot.lng});
+    state.design = {lot: {...d.lot}, house: d.house || state.design.house, addition: d.addition || null, suite: d.suite || null};
+    setMode("design");
+    reply(`<div class="who">DESIGNING ON ${esc(lot.name.toUpperCase())}</div>I've designed the biggest home that fits this ${lot.frontage} × ${lot.depth} m lot. Tell me what to change.`);
+    speak(`Here's a design for ${lot.name}. Tell me what you'd like to change.`);
+    schedule(0); setTimeout(() => { lotUI(); flyTo(); }, 300);
+  },
+});
+const realworld = initRealWorld();
+function setMode(mode) {
+  document.body.classList.toggle("explore", mode === "explore");
+  document.body.classList.toggle("real", mode === "real");
+  if (mode === "real") realworld.show(null, state.result);
+  document.querySelectorAll(".modes button").forEach(b => b.classList.toggle("on", b.dataset.mode === mode));
+  if (mode === "explore") explore.ensure().then(() => { explore.resize(); if (!document.body.dataset.explored) { document.body.dataset.explored = 1; explore.overview(true); } });
+}
+document.querySelectorAll(".modes button").forEach(b => b.onclick = () => setMode(b.dataset.mode));
+$("#rw-left").onclick = () => realworld.rotate(-15);
+$("#rw-right").onclick = () => realworld.rotate(15);
+
+// ---------------------------------------------------------------- camera + loop
+let fly = null;
+function flyTo() { fly = {t: 0, from: camera.position.clone(), to: new THREE.Vector3(DP * 1.15, DP * 1.05, DP * 1.5)}; }
+addEventListener("resize", () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight); labels.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
+});
+const clock = new THREE.Clock();
+function loop() {
+  const dt = clock.getDelta();
+  if (fly) { fly.t = Math.min(1, fly.t + dt / 2.6); const e = 1 - Math.pow(1 - fly.t, 3); camera.position.lerpVectors(fly.from, fly.to, e); if (fly.t >= 1) fly = null; }
+  if (state.pulse > 0) { state.pulse -= dt; if (state.pulse <= 0) draw(); }
+  if (state.anim) { state.anim.t += dt / .55; if (state.anim.t >= 1) state.anim = null; draw(); }
+  controls.update();
+  composer.render();
+  labels.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+loop();
+// VoiceOS (or another window) changed the design: show it here, live
+setInterval(async () => {
+  try {
+    const st = await (await fetch("/api/state")).json();
+    if (st.reality) state.reality = st.reality;           // the last Reality Check (kept on the server)
+    const ru = st.reality_ui;
+    if (ru && ru.n !== lastReality) { if (lastReality !== null) toggleReality(ru.show); lastReality = ru.n; }
+    const v = st.voiceos;
+    if (v) {
+      const badge = $("#vos");
+      badge.classList.add("on");
+      if (v.n !== lastVos && v.event === "heard" && seenVersion) {
+        badge.classList.add("live"); badge.querySelector("span").textContent = "VoiceOS · working…";
+        reply(`<div class="who">🎙 VOICEOS HEARD</div><div class="said">“${esc(v.text)}”</div><span class="spinner"></span> Designing…`);
+        $("#orb").classList.add("busy");
+      } else if (v.n !== lastVos || !badge.classList.contains("live")) badge.querySelector("span").textContent = "VoiceOS · connected";
+      lastVos = v.n;
+    }
+    if (st.version > seenVersion) {
+      const first = seenVersion === 0;
+      seenVersion = st.version;
+      if (!first && st.map && st.map.version === st.version) {      // VoiceOS asked the map to do something
+        setMode("explore");
+        $("#vos").classList.remove("live"); $("#vos span").textContent = "VoiceOS · connected"; $("#orb").classList.remove("busy");
+        if (st.said) reply(`<div class="who">🎙 VOICEOS · EXPLORE</div><div class="said">“${esc(st.said)}”</div>`);
+        explore.structured(st.map);
+      } else if (!first && st.result && st.client !== CLIENT) {
+        take(st.result);
+        $("#vos").classList.remove("live"); $("#vos span").textContent = "VoiceOS · connected"; $("#orb").classList.remove("busy");
+        if (st.said) { reply(`<div class="who">🎙 VOICEOS</div><div class="said">“${esc(st.said)}”</div>${esc(st.reply || "Updated your design.")}`); speak(st.reply || "Updated your design."); }
+      }
+    }
+  } catch (e) {}
+}, 900);
+// ---------------------------------------------------------------- Reality Check (toggle: button or R)
+function realityPanel() {
+  const rc = state.reality, el = $("#reality");
+  $("#rc-btn").classList.toggle("on", state.showReality);
+  if (!state.showReality) { el.style.display = "none"; return; }
+  el.style.display = "block";
+  if (!rc) { el.innerHTML = `<div class="eyebrow">Reality check</div><p class="note" style="font-size:13px">Ask for a design first (for example “add a garden suite as big as possible”), then turn this on to compare.</p>`; return; }
+  const o = rc.overshoot, out = [["rear", "past the back"], ["front", "toward the house"], ["left", "left side"], ["right", "right side"], ["height", "too tall"]]
+    .filter(([k]) => o[k] > 0).map(([k, w]) => `${o[k]} m ${w}`);
+  el.innerHTML = `<div class="eyebrow">Reality check · measured by code</div>
+    <table><tr><th></th><th class="bad">Unchecked AI</th><th class="good">ArchiDaddy</th></tr>
+      <tr><td>${esc(rc.name)}</td><td>${rc.unchecked.area_m2} m²</td><td>${rc.checked ? rc.checked.area_m2 + " m²" : "–"}</td></tr>
+      <tr><td>Outside your buildable space</td><td>${out.length ? out.join(",<br>") : "none"}</td><td>none</td></tr>
+      <tr><td>Fits your lot</td><td class="bad big">${o.fits ? "✓" : "✗"}</td><td class="good big">✓</td></tr></table>
+    <div class="line">A general AI draws what sounds nice. ArchiDaddy draws what fits.</div>`;
+}
+function toggleReality(on) { state.showReality = on ?? !state.showReality; realityPanel(); draw(); }
+$("#rc-btn").onclick = () => toggleReality();
+addEventListener("keydown", e => { if ((e.key === "r" || e.key === "R") && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) toggleReality(); });
+
+// ---------------------------------------------------------------- How to use
+const HOWTO_KEY = "archidaddyHowtoHidden";
+function showHowto() { $("#howto").classList.add("show"); }
+function hideHowto() {
+  $("#howto").classList.remove("show");
+  try { if ($("#howto-hide").checked) localStorage.setItem(HOWTO_KEY, "1"); else localStorage.removeItem(HOWTO_KEY); } catch (e) {}
+}
+$("#help").onclick = showHowto;
+$("#howto-go").onclick = () => { hideHowto(); setMode("design"); };
+$("#howto-explore").onclick = () => { hideHowto(); setMode("explore"); };
+$("#howto").addEventListener("click", e => { if (e.target.id === "howto") hideHowto(); });
+addEventListener("keydown", e => { if (e.key === "Escape" && $("#howto").classList.contains("show")) hideHowto(); });
+document.querySelectorAll("#howto .chip").forEach(c => c.onclick = () => { hideHowto(); $("#say").value = c.dataset.say; design(c.dataset.say); });
+try { $("#howto-hide").checked = localStorage.getItem(HOWTO_KEY) === "1"; } catch (e) {}
+
+(async () => {
+  await runCheck(); lotUI();
+  let hidden = false; try { hidden = localStorage.getItem(HOWTO_KEY) === "1"; } catch (e) {}
+  if (!hidden) setTimeout(showHowto, 1500);
+  setTimeout(() => { $("#intro").classList.add("gone"); flyTo(); }, 900);
+})();

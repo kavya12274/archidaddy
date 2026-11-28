@@ -1,0 +1,9 @@
+# Private: your API key
+.env
+# Your own AI spending record
+data/ai_spending.json
+__pycache__/
+*.pyc
+.DS_Store
+data/mcp.log
+data/voiceos-config-backup.json

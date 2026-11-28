@@ -1,0 +1,184 @@
+{
+  "schemaVersion": 1,
+  "id": "com.archidaddy.designer",
+  "version": "1.0.0",
+  "name": "ArchiDaddy",
+  "summary": "Design a Toronto home project in 3D just by talking: additions, garden suites and more.",
+  "description": "Say what you want to build and ArchiDaddy designs it in 3D, sized to fit your lot. Keep ArchiDaddy open in your browser (http://localhost:8020) to watch it change as you talk. Say 'show me lots in Leslieville' to explore available land on a 3D satellite map of Toronto.",
+  "publisher": {
+    "id": "pub_archidaddy",
+    "name": "ArchiDaddy"
+  },
+  "categories": [
+    "design",
+    "productivity"
+  ],
+  "runtime": {
+    "kind": "local-mcp",
+    "command": "/usr/bin/python3",
+    "args": [
+      "/Users/kavya/Documents/ArchiDaddy/voiceos/server.py"
+    ]
+  },
+  "permissions": [
+    {
+      "kind": "network",
+      "domains": [
+        "localhost"
+      ]
+    }
+  ],
+  "asr": {
+    "vocabulary": [
+      "ArchiDaddy",
+      "garden suite",
+      "laneway suite",
+      "rear addition",
+      "storey",
+      "storeys",
+      "auto-fit",
+      "frontage"
+    ]
+  },
+  "tools": [
+    {
+      "name": "design_home",
+      "title": "Design my home project",
+      "description": "Use whenever the user describes something to build or change in their home design: add or remove a rear addition or garden suite, make something bigger, smaller, taller, one or two storeys, etc. Pass their words exactly.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "request": {
+            "type": "string",
+            "description": "What the user said they want, in their own words."
+          }
+        },
+        "required": [
+          "request"
+        ]
+      }
+    },
+    {
+      "name": "explore_lots",
+      "title": "Explore Toronto lots",
+      "description": "Use when the user wants to see available land, lots or properties in Toronto on the map: a neighbourhood (Leslieville, Riverdale, The Junction, Leaside, The Beaches...), a budget ('under 1.5 million'), or 'the cheapest' / 'the biggest' lot. Also use for 'contact the agent' or 'design here' about the lot on screen.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "area": {
+            "type": "string",
+            "description": "Toronto neighbourhood, if named."
+          },
+          "max_price": {
+            "type": "number",
+            "description": "Budget in dollars, if given (e.g. 1500000)."
+          },
+          "view": {
+            "type": "string",
+            "enum": [
+              "all",
+              "cheapest",
+              "biggest",
+              "design_here",
+              "contact"
+            ],
+            "description": "What to show."
+          }
+        }
+      }
+    },
+    {
+      "name": "reality_check",
+      "title": "Reality check",
+      "description": "Use when the user asks for a reality check, or to compare what a normal AI would design with ArchiDaddy's fitted design. Optionally pass a new request to design first.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "request": {
+            "type": "string",
+            "description": "Optional: what to design first, in the user's words."
+          }
+        }
+      }
+    },
+    {
+      "name": "auto_fit_design",
+      "title": "Auto-fit the design",
+      "description": "Use when the user asks to fix, auto-fit, or make the design work. Shrinks only the parts that don't fit the lot, keeping everything else as big as possible.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "set_lot",
+      "title": "Set the lot",
+      "description": "Use when the user gives a Toronto address or the lot size (frontage/width and depth in metres).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Toronto street address, if given."
+          },
+          "frontage_m": {
+            "type": "number",
+            "description": "Lot width at the street in metres, if given."
+          },
+          "depth_m": {
+            "type": "number",
+            "description": "Lot depth in metres, if given."
+          }
+        }
+      }
+    },
+    {
+      "name": "describe_design",
+      "title": "Describe the current design",
+      "description": "Use when the user asks what the design looks like now, how big it is, or whether it all fits.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "start_over",
+      "title": "Start over",
+      "description": "Use when the user wants to clear the design and start again with just the main house.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Start over?",
+          "children": [
+            {
+              "type": "text",
+              "text": "This clears the addition and garden suite.",
+              "variant": "body"
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Start over",
+                  "role": "confirm",
+                  "color": "danger"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

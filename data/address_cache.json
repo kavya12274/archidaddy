@@ -1,0 +1,104 @@
+{
+ "50 hogarth ave": {
+  "values": {
+   "address": "50 Hogarth Ave",
+   "grey_property": "no",
+   "zone_label": "R (d0.6) (x736)",
+   "zone": "R",
+   "exception": "736",
+   "ht": 11.0,
+   "st": "none",
+   "coverage_overlay": "none",
+   "in_hcd": "no",
+   "ravine": "no",
+   "trca": "no"
+  },
+  "summary": "Found 50 Hogarth Ave: filled in 10 answers. Check them before relying on them.",
+  "messages": [
+   "Zone label: R (d0.6) (x736)",
+   "Height overlay: HT 11.0",
+   "Lot coverage overlay: none",
+   "Not looked up: designated heritage property (Part IV), trees, flightpath, lot size. Answer those by hand."
+  ],
+  "point": {
+   "lat": 43.674091458,
+   "lon": -79.353523753
+  }
+ },
+ "20 roxborough st w": {
+  "values": {
+   "address": "20 Roxborough St W",
+   "grey_property": "no",
+   "zone_label": "R (f7.5; d0.6)",
+   "zone": "R",
+   "ht": 13.0,
+   "st": "none",
+   "coverage_overlay": "none",
+   "in_hcd": "no",
+   "ravine": "no",
+   "trca": "no"
+  },
+  "summary": "Found 20 Roxborough St W: filled in 9 answers. Check them before relying on them.",
+  "messages": [
+   "Zone label: R (f7.5; d0.6)",
+   "Height overlay: HT 13.0",
+   "Lot coverage overlay: none",
+   "Not looked up: designated heritage property (Part IV), trees, flightpath, lot size. Answer those by hand."
+  ],
+  "point": {
+   "lat": 43.678251921,
+   "lon": -79.391041512
+  }
+ },
+ "15 bessborough dr": {
+  "values": {
+   "address": "15 Bessborough Dr",
+   "grey_property": "no",
+   "zone_label": "RD (f12.0; a370; d0.6)",
+   "zone": "RD",
+   "ht": 8.5,
+   "st": -1,
+   "coverage_overlay": 35.0,
+   "in_hcd": "no",
+   "ravine": "no",
+   "trca": "no"
+  },
+  "summary": "Found 15 Bessborough Dr: filled in 9 answers. Check them before relying on them.",
+  "messages": [
+   "Zone label: RD (f12.0; a370; d0.6)",
+   "Height overlay: HT 8.5",
+   "Lot coverage overlay: 35.0%",
+   "Not looked up: designated heritage property (Part IV), trees, flightpath, lot size. Answer those by hand."
+  ],
+  "point": {
+   "lat": 43.697869274,
+   "lon": -79.3692961259
+  }
+ },
+ "40 glebeholme blvd": {
+  "values": {
+   "address": "40 Glebeholme Blvd",
+   "grey_property": "no",
+   "zone_label": "R (d0.6) (x322)",
+   "zone": "R",
+   "exception": "322",
+   "ht": 11.0,
+   "st": "none",
+   "coverage_overlay": "none",
+   "in_hcd": "no",
+   "ravine": "no",
+   "trca": "no"
+  },
+  "summary": "Found 40 Glebeholme Blvd: filled in 10 answers. Check them before relying on them.",
+  "messages": [
+   "Zone label: R (d0.6) (x322)",
+   "Height overlay: HT 11.0",
+   "Lot coverage overlay: none",
+   "Not looked up: designated heritage property (Part IV), trees, flightpath, lot size. Answer those by hand."
+  ],
+  "point": {
+   "lat": 43.683408378,
+   "lon": -79.336842548
+  }
+ }
+}

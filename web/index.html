@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ArchiDaddy · your AI architect</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%238b8cf8'/%3E%3Cpath d='M23 35l7 7 12-13' stroke='white' stroke-width='5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+  :root { --ivory:#F7F3EA; --ivory2:#fffdf7; --sand:#E3D5BC; --sand2:#d4bd92; --sand3:#b8995f;
+          --forest:#2F5D46; --forest2:#3B7356; --sage:#9bb89a; --ink:#1b2a21; --muted:#6b705f;
+          --pass:#2d7a4f; --fail:#B5603F; --warn:#a8741d; --flag:#6d6a3d; --line:rgba(31,74,51,.16); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--ivory); color: var(--ink); overflow: hidden;
+               font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; }
+  #scene { position: fixed; inset: 0; }
+  .mono { font-family: "SF Mono", ui-monospace, Menlo, monospace; }
+  .panel { position: fixed; background: rgba(255,253,247,.86); border: 1px solid var(--line); border-radius: 20px;
+           backdrop-filter: blur(14px) saturate(120%); -webkit-backdrop-filter: blur(14px) saturate(120%);
+           box-shadow: 0 18px 50px rgba(60,48,20,.14), 0 1px 0 rgba(255,255,255,.8) inset; }
+  .eyebrow { font: 700 11px/1 "SF Mono", Menlo, monospace; letter-spacing: .16em; text-transform: uppercase; color: var(--forest2); }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+
+  #brand { left: 18px; top: 18px; width: 330px; padding: 16px 18px; }
+  .logo-row { display: flex; align-items: center; gap: 12px; }
+  .logo { width: 42px; height: 42px; border-radius: 12px; background: linear-gradient(135deg, var(--forest2), var(--forest)); display: grid; place-items: center;
+          box-shadow: 0 6px 18px rgba(31,74,51,.35); }
+  .logo svg { width: 24px; height: 24px; }
+  .logo svg path { stroke: var(--ivory); }
+  #brand h1 { font-size: 20px; margin: 0; letter-spacing: -.02em; color: var(--forest); }
+  #brand .sub { color: var(--muted); font-size: 12px; }
+  .addr { display: flex; gap: 6px; margin-top: 14px; }
+  .addr input { flex: 1; min-width: 0; background: var(--ivory); border: 1px solid var(--sand); border-radius: 10px; padding: 8px 10px; }
+  .btn { background: var(--ivory); border: 1px solid var(--sand2); border-radius: 10px; padding: 8px 12px; font-weight: 600; color: var(--forest); }
+  .btn:hover { background: var(--sand); }
+  .btn.primary { background: var(--forest); border-color: var(--forest); color: var(--ivory); }
+  .btn.primary:hover { background: var(--forest2); }
+  .lotline { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .tag { font: 600 11px/1 "SF Mono", Menlo, monospace; padding: 6px 8px; border-radius: 8px; background: #efe5cf; border: 1px solid var(--sand); color: var(--forest); }
+  .tag.warn { color: var(--warn); border-color: #e3c58c; background: #f6ead0; }
+  .lotsize { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+  .lotsize label { font-size: 11px; color: var(--muted); }
+  .lotsize input { width: 100%; background: var(--ivory); border: 1px solid var(--sand); border-radius: 8px; padding: 6px 8px; margin-top: 3px; }
+
+  #parts { left: 18px; top: 318px; width: 330px; padding: 14px 16px; max-height: calc(100vh - 470px); overflow: auto; }
+  .part { border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; margin-top: 8px; background: var(--ivory); cursor: pointer; }
+  .part.sel { border-color: var(--forest2); box-shadow: 0 0 0 3px rgba(45,106,71,.12); background: var(--ivory2); }
+  .part .top { display: flex; align-items: center; gap: 10px; }
+  .swatch { width: 12px; height: 12px; border-radius: 4px; border: 1px solid rgba(31,74,51,.3); }
+  .part b { flex: 1; color: var(--forest); }
+  .part .x { background: none; border: 0; color: var(--muted); font-size: 18px; }
+  .slider { margin-top: 8px; display: none; }
+  .part.sel .slider { display: block; }
+  .slider .lab { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+  .slider .lab span.v { color: var(--ink); font-family: "SF Mono", Menlo, monospace; }
+  .slider .lab span.v.cut { color: var(--warn); font-weight: 700; }
+  input[type=range] { width: 100%; accent-color: var(--forest2); }
+  .addrow { display: flex; gap: 8px; margin-top: 10px; }
+  .addrow .btn { flex: 1; font-size: 13px; }
+
+  #law { right: 18px; top: 18px; width: 360px; bottom: 18px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .tile { border-radius: 12px; padding: 9px 8px; text-align: center; border: 1px solid; }
+  .tile b { display: block; font-size: 22px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .tile span { font-size: 10px; letter-spacing: .06em; text-transform: uppercase; }
+  .tile.FAIL { color: var(--fail); border-color: #e3b3a8; background: #f8e6df; }
+  .tile.NEED { color: var(--warn); border-color: #e3c58c; background: #f7ecd4; }
+  .tile.FLAG { color: var(--flag); border-color: var(--sand2); background: #f1e8d3; }
+  .tile.PASS { color: var(--pass); border-color: #a9cdb3; background: #e5f0e4; }
+  #verdict { font-weight: 700; font-size: 15px; }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .stat { background: var(--ivory); border: 1px solid var(--line); border-radius: 10px; padding: 7px 9px; }
+  .stat span { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .stat b { display: block; font-family: "SF Mono", Menlo, monospace; font-size: 14px; color: var(--forest); }
+  #list { flex: 1; overflow: auto; margin-right: -6px; padding-right: 6px; }
+  .push { border-left: 3px solid var(--sand3); background: #f6ecd6; border-radius: 0 10px 10px 0; padding: 8px 10px; margin-bottom: 8px; font-size: 13px; animation: slide .5s ease; }
+  .push b { color: var(--warn); }
+  .r { display: flex; gap: 9px; padding: 8px 6px; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .r .chip { flex: none; font: 700 9.5px/1 "SF Mono", Menlo, monospace; padding: 5px 6px; border-radius: 6px; height: fit-content; }
+  .chip.FAIL { background: #f3d9d1; color: var(--fail); } .chip.NEED { background: #f3e2bd; color: var(--warn); }
+  .chip.FLAG { background: #ece2c8; color: var(--flag); } .chip.PASS { background: #d9ead9; color: var(--pass); }
+  .r small { color: var(--muted); display: block; font-family: "SF Mono", Menlo, monospace; font-size: 11px; margin-top: 2px; }
+  .sect { font: 700 10.5px/1 "SF Mono", Menlo, monospace; letter-spacing: .12em; color: var(--muted); text-transform: uppercase; margin: 12px 0 6px; }
+  .note { font-size: 11px; color: var(--muted); }
+  @keyframes slide { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: none; } }
+
+  #voice { left: 50%; transform: translateX(-50%); bottom: 22px; width: min(640px, calc(100vw - 760px)); min-width: 420px; padding: 12px 14px 12px 12px; display: flex; align-items: center; gap: 12px; }
+  #orb { width: 54px; height: 54px; border-radius: 50%; border: 0; flex: none; position: relative;
+         background: radial-gradient(circle at 35% 30%, #cfe3c9, var(--forest2) 45%, var(--forest) 80%); box-shadow: 0 8px 24px rgba(31,74,51,.45); }
+  #orb svg { width: 24px; height: 24px; color: var(--ivory); }
+  #orb::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 2px solid var(--sand3); opacity: 0; }
+  #orb.on { background: radial-gradient(circle at 35% 30%, #fbe9c4, #D9A441 45%, #9a6d1e 80%); box-shadow: 0 8px 28px rgba(168,116,29,.5); }
+  #orb.on::after { animation: ring 1.1s ease-out infinite; }
+  #orb.busy { animation: spin 1.4s linear infinite; background: conic-gradient(var(--forest), var(--sand2), var(--forest)); }
+  @keyframes ring { from { opacity: .9; transform: scale(1); } to { opacity: 0; transform: scale(1.5); } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #say { flex: 1; background: transparent; border: 0; outline: none; font-size: 16px; }
+  #say::placeholder { color: #9a9a85; }
+  #vsrc { font: 700 9px/1 "SF Mono", Menlo, monospace; letter-spacing: .1em; color: var(--muted); text-transform: uppercase; }
+  #reply { position: fixed; left: 50%; transform: translateX(-50%); bottom: 100px; width: min(640px, calc(100vw - 760px)); min-width: 420px;
+           padding: 12px 16px; font-size: 14px; display: none; }
+  #reply .who { font: 700 10px/1 "SF Mono", Menlo, monospace; letter-spacing: .14em; color: var(--forest2); margin-bottom: 6px; }
+  #reply .said { color: var(--muted); font-style: italic; margin-bottom: 6px; }
+
+  #sun { left: 50%; transform: translateX(-50%); top: 18px; padding: 8px 14px; display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
+  #sun input { width: 180px; }
+  #sun b { color: var(--forest); font-family: "SF Mono", Menlo, monospace; min-width: 70px; display: inline-block; }
+
+  .lbl { font: 700 11px/1.2 "SF Mono", Menlo, monospace; color: var(--forest); background: rgba(255,253,247,.92); border: 1px solid var(--sand2);
+         padding: 5px 7px; border-radius: 7px; white-space: nowrap; pointer-events: none; box-shadow: 0 4px 12px rgba(60,48,20,.12); }
+  .lbl.hit { color: #8a5a12; border-color: #c99a45; background: #fbf0d6; }
+  .lbl.dim { opacity: .8; font-weight: 500; color: var(--muted); }
+  #banner { position: fixed; left: 50%; top: 64px; transform: translateX(-50%); font: 700 11px/1 "SF Mono", Menlo, monospace; letter-spacing: .12em;
+            color: var(--forest2); opacity: .85; text-transform: uppercase; }
+  #intro { position: fixed; inset: 0; display: grid; place-items: center; background: radial-gradient(circle at 50% 40%, var(--ivory2), var(--sand) 90%); z-index: 50;
+           transition: opacity .9s ease; }
+  #intro.gone { opacity: 0; pointer-events: none; }
+  #intro h2 { font-size: 58px; margin: 18px 0 6px; letter-spacing: -.035em; text-align: center; color: var(--forest); }
+  #intro p { color: var(--muted); text-align: center; margin: 0; }
+  #intro .logo { width: 78px; height: 78px; border-radius: 22px; margin: 0 auto; } #intro .logo svg { width: 44px; height: 44px; }
+
+  /* Explore mode: Google Earth-style map */
+  #map { position: fixed; inset: 0; display: none; background: #0d1a12; }
+  body.explore #map { display: block; }
+  body.explore #scene, body.explore #parts, body.explore #law, body.explore #sun, body.explore #banner { display: none !important; }
+  .modes { display: flex; gap: 4px; margin-top: 12px; background: #efe5cf; border: 1px solid var(--sand); border-radius: 12px; padding: 4px; }
+  .modes button { flex: 1; border: 0; background: transparent; border-radius: 9px; padding: 8px 6px; font-weight: 700; font-size: 13px; color: var(--forest); }
+  .modes button.on { background: var(--forest); color: var(--ivory); box-shadow: 0 4px 12px rgba(31,74,51,.3); }
+  #explorehead { left: 50%; transform: translateX(-50%); top: 18px; padding: 10px 14px; display: none; align-items: center; gap: 10px; font-size: 13px; }
+  body.explore #explorehead { display: flex; }
+  #explorehead b { color: var(--forest); }
+  #filterchip { font: 700 11px/1 "SF Mono", Menlo, monospace; letter-spacing: .06em; background: var(--forest); color: var(--ivory); padding: 7px 10px; border-radius: 8px; }
+  #lotcard { right: 18px; top: 18px; width: 370px; padding: 18px; display: none; max-height: calc(100vh - 36px); overflow: auto; animation: slide .5s ease; }
+  #lotcard h2 { margin: 6px 0 2px; font-size: 22px; color: var(--forest); letter-spacing: -.02em; }
+  #lotcard .price { font: 800 30px/1.1 -apple-system, sans-serif; color: var(--ink); letter-spacing: -.02em; }
+  #lotcard .muted { color: var(--muted); font-size: 13px; }
+  #lotcard .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 12px 0; }
+  #lotcard .facts div, #lotcard .contact div { background: var(--ivory); border: 1px solid var(--line); border-radius: 10px; padding: 7px 9px; }
+  #lotcard span { display: block; font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  #lotcard b { font-family: "SF Mono", Menlo, monospace; font-size: 13px; color: var(--forest); }
+  #lotcard .fit { background: #e5f0e4; border: 1px solid #a9cdb3; border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; font-size: 13px; }
+  #lotcard .fitline { margin-top: 6px; } #lotcard .fitline b { font-size: 16px; }
+  #lotcard .contact { display: flex; gap: 8px; align-items: stretch; margin-bottom: 10px; } #lotcard .contact div { flex: 1; }
+  #lotcard .contact .btn { display: flex; align-items: center; text-decoration: none; font-size: 13px; }
+  #lotcard .row { display: flex; gap: 8px; } #lotcard .row .btn { flex: 1; padding: 11px; }
+  #lotcard .note { margin-top: 10px; }
+  .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid #a9cdb3; border-top-color: var(--forest); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; }
+  .pin { position: relative; width: 26px; height: 40px; border: 0; background: none; cursor: pointer; padding: 0; }
+  .pin .dot { position: absolute; left: 6px; bottom: 6px; width: 14px; height: 14px; border-radius: 50%; background: #e7c27d; border: 3px solid #fffdf7; box-shadow: 0 0 0 2px #1f4a33, 0 0 18px rgba(231,194,125,.9); }
+  .pin .pulse { position: absolute; left: -7px; bottom: -7px; width: 40px; height: 40px; border-radius: 50%; border: 2px solid rgba(231,194,125,.9); animation: ring 1.8s ease-out infinite; }
+  .pin .tag { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); white-space: nowrap; font: 800 11px/1 "SF Mono", Menlo, monospace;
+              background: rgba(255,253,247,.95); color: #1f4a33; padding: 5px 7px; border-radius: 7px; border: 1px solid #d4bd92; box-shadow: 0 6px 16px rgba(0,0,0,.35); }
+  .pin.sel .dot { background: #5eead4; box-shadow: 0 0 0 2px #1f4a33, 0 0 26px rgba(94,234,212,1); }
+  .pin.sel .tag { background: #1f4a33; color: #fffdf7; border-color: #1f4a33; }
+  .maplibregl-ctrl-attrib { font-size: 10px; }
+  .vos { display: flex; align-items: center; gap: 8px; margin-top: 10px; font: 700 11px/1 "SF Mono", Menlo, monospace; letter-spacing: .06em; color: var(--muted);
+         background: var(--ivory); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; text-transform: uppercase; }
+  .vos i { width: 9px; height: 9px; border-radius: 50%; background: #b9b29f; }
+  .vos.on { color: var(--forest); border-color: #a9cdb3; background: #e5f0e4; } .vos.on i { background: #2d7a4f; box-shadow: 0 0 0 3px rgba(45,122,79,.2); }
+  .vos.live i { animation: ring 1s ease-out infinite; background: #c9902e; box-shadow: 0 0 0 3px rgba(201,144,46,.3); }
+  body:not(.explore) #lotcard, body:not(.explore) #explorehead { display: none !important; }
+
+  /* How to use */
+  #howto { position: fixed; inset: 0; z-index: 60; display: none; place-items: center; background: rgba(27,42,33,.38); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+  #howto.show { display: grid; animation: fade .35s ease; }
+  @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+  #howto .box { width: min(860px, calc(100vw - 32px)); max-height: calc(100vh - 40px); overflow: auto; background: var(--ivory2); border: 1px solid var(--sand); border-radius: 26px;
+                box-shadow: 0 40px 100px rgba(30,40,25,.35); padding: 30px 32px 24px; }
+  #howto h2 { margin: 6px 0 4px; font-size: 32px; letter-spacing: -.03em; color: var(--forest); }
+  #howto .lead { color: var(--muted); margin: 0 0 20px; font-size: 15px; }
+  #howto .steps { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+  #howto .step { display: flex; gap: 14px; background: var(--ivory); border: 1px solid var(--line); border-radius: 18px; padding: 16px; }
+  #howto .num { flex: none; width: 34px; height: 34px; border-radius: 10px; background: var(--forest); color: var(--ivory); display: grid; place-items: center; font-weight: 800; }
+  #howto .step > div > b:first-child { display: block; color: var(--forest); font-size: 15px; margin-bottom: 4px; }
+  #howto .step p b { color: var(--forest); }
+  #howto .step p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
+  #howto kbd { font: 700 11px/1 "SF Mono", Menlo, monospace; background: #efe5cf; border: 1px solid var(--sand2); border-bottom-width: 2px; border-radius: 6px; padding: 3px 6px; color: var(--forest); }
+  #howto .say { margin-top: 18px; }
+  #howto .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  #howto .chip { border: 1px solid var(--sand2); background: #f6ecd6; color: #6b4e1c; border-radius: 999px; padding: 8px 12px; font-size: 13px; cursor: pointer; }
+  #howto .chip:hover { background: var(--sand); }
+  #howto .foot { display: flex; align-items: center; gap: 10px; margin-top: 22px; flex-wrap: wrap; }
+  #howto .foot label { margin-right: auto; font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+  #howto .foot .btn { padding: 11px 16px; }
+  #help { position: absolute; right: 14px; top: 14px; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--sand2); background: var(--ivory); color: var(--forest); font-weight: 800; }
+  #help:hover { background: var(--sand); }
+  #brand { position: fixed; }
+  @media (max-width: 760px) { #howto .steps { grid-template-columns: 1fr; } }
+
+  /* Reality Check */
+  #reality { left: 360px; top: 96px; width: 400px; padding: 16px 18px; display: none; animation: slide .4s ease; }
+  body.explore #reality { display: none !important; }
+  #reality table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
+  #reality th { font: 700 11px/1.2 "SF Mono", Menlo, monospace; text-transform: uppercase; letter-spacing: .06em; text-align: left; padding: 6px 4px; }
+  #reality td { padding: 8px 4px; border-top: 1px solid var(--line); vertical-align: top; }
+  #reality td:first-child { color: var(--muted); font-size: 12px; width: 36%; }
+  #reality .bad { color: #c2410c; } #reality .good { color: #2F5D46; } #reality .big { font-size: 22px; font-weight: 800; }
+  #reality .line { margin-top: 10px; font-weight: 700; color: var(--forest); font-size: 14px; }
+  #rc-btn { padding: 9px; } #rc-btn.on { background: #E4572E; color: #fff; border-color: #E4572E; }
+  .lbl.ghost { color: #fff; background: #E4572E; border-color: #E4572E; }
+  #reply { font-size: 17px; } #reply .who { font-size: 12px; }
+  .lbl { font-size: 12.5px; }
+
+  /* Real world mode: the design inside the satellite map */
+  #rw { position: fixed; inset: 0; display: none; background: #0d1a12; }
+  body.real #rw { display: block; }
+  body.real #scene, body.real #sun, body.real #reality, body.real #banner { display: none !important; }
+  #rwbar { left: 50%; transform: translateX(-50%); top: 18px; padding: 8px 12px; display: none; align-items: center; gap: 10px; font-size: 13px; }
+  body.real #rwbar { display: flex; } #rwbar b { color: var(--forest); } #rwbar .btn { padding: 6px 10px; font-size: 16px; }
+  .modes button { font-size: 12px; padding: 8px 4px; }
+</style>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+               "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="scene"></div>
+<div id="map"></div>
+<div id="rw"></div>
+<div class="panel" id="rwbar"><b>🛰 Real world</b><span class="note">Your design on its real lot</span>
+  <button class="btn" id="rw-left" title="Turn the lot">⟲</button><button class="btn" id="rw-right" title="Turn the lot">⟳</button></div>
+<div id="intro"><div><div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#f8f4ea" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-7 8 7v9H4z"/><path d="M9 14l2.2 2.2L15.5 12"/></svg></div>
+  <h2>ArchiDaddy</h2><p>Say what you want to build. Watch it get designed in 3D.</p></div></div>
+<div id="howto" role="dialog" aria-modal="true" aria-labelledby="howto-title"><div class="box">
+  <div class="eyebrow">How to use ArchiDaddy</div>
+  <h2 id="howto-title">Talk. It designs.</h2>
+  <p class="lead">ArchiDaddy is your AI architect for Toronto homes. Tell it what you want and it designs it in 3D, sized to fit your lot.</p>
+  <div class="steps">
+    <div class="step"><div class="num">1</div><div><b>Talk to VoiceOS</b><p>Double-tap <kbd>fn</kbd> to start VoiceOS, then start with <b>“ArchiDaddy, …”</b>. The badge at the top left turns green when VoiceOS is connected. You can also type in the box at the bottom.</p></div></div>
+    <div class="step"><div class="num">2</div><div><b>Watch it design</b><p>Say what you want: an addition, a garden suite, a style like “modern” or “cozy cedar”. ArchiDaddy designs it, sizes it to your lot and tells you what it changed.</p></div></div>
+    <div class="step"><div class="num">3</div><div><b>Explore Toronto</b><p>Switch to <b>🌍 Explore Toronto</b> to fly over a 3D satellite map. Tap a lot to see its price, what fits on it and the listing contact, then say <b>“design here”</b>.</p></div></div>
+    <div class="step"><div class="num">4</div><div><b>Fine-tune</b><p>Drag the sliders on the left, move the sun to see shadows, and press <b>✦ Auto-fit</b> if anything needs adjusting. Drag to orbit the 3D view and scroll to zoom.</p></div></div>
+  </div>
+  <div class="say"><div class="eyebrow">Try saying (or tap one)</div>
+    <div class="chips">
+      <button class="chip" data-say="Add a two-storey garden suite for my parents, as big as possible">“ArchiDaddy, add a two-storey garden suite for my parents”</button>
+      <button class="chip" data-say="Make it modern with a flat roof and charcoal cladding">“…make it modern with a flat roof”</button>
+      <button class="chip" data-say="Add a 4 metre rear addition">“…add a 4 metre rear addition”</button>
+      <button class="chip" data-say="Show me the cheapest lot in Leslieville">“…show me the cheapest lot in Leslieville”</button>
+      <button class="chip" data-say="Show me lots under 1.5 million with room for a garden suite">“…lots under 1.5 million”</button>
+    </div></div>
+  <div class="foot">
+    <label><input type="checkbox" id="howto-hide"> Don't show this again</label>
+    <button class="btn" id="howto-explore">🌍 Explore Toronto</button>
+    <button class="btn primary" id="howto-go">✦ Start designing</button>
+  </div>
+</div></div>
+<div id="banner">AI architect · Toronto homes</div>
+
+<div class="panel" id="brand">
+  <button id="help" title="How to use" aria-label="How to use">?</button>
+  <div class="logo-row"><div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#f8f4ea" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-7 8 7v9H4z"/><path d="M9 14l2.2 2.2L15.5 12"/></svg></div>
+    <div><h1>ArchiDaddy</h1><div class="sub">Your AI architect</div></div></div>
+  <div id="vos" class="vos"><i></i><span>VoiceOS · waiting</span></div>
+  <div class="modes"><button data-mode="design" class="on">✦ Design</button><button data-mode="real">🛰 Real world</button><button data-mode="explore">🌍 Explore</button></div>
+  <div class="addr"><input id="address" placeholder="Toronto address (optional)" autocomplete="off"><button class="btn" id="lookup">Look up</button></div>
+  <div class="lotline" id="lotline"></div>
+  <div class="lotsize"><label>Lot frontage (m)<input id="fr" type="number" step="0.1" min="5" max="40"></label>
+    <label>Lot depth (m)<input id="dp" type="number" step="0.1" min="15" max="80"></label></div>
+</div>
+
+<div class="panel" id="parts"><div class="eyebrow">Your design</div><div id="partlist"></div>
+  <div class="addrow"><button class="btn" id="add-addition">+ Rear addition</button><button class="btn" id="add-suite">+ Garden suite</button></div></div>
+
+<div class="panel" id="sun"><span>☀ June 21</span><input type="range" id="sunh" min="6" max="20" step="0.25" value="15"><b id="sunt">3:00 pm</b></div>
+
+<div class="panel" id="law">
+  <div><div class="eyebrow">Your design</div><div id="verdict" style="margin-top:8px">…</div></div>
+  <div class="tiles" id="tiles" style="display:none"></div>
+  <button class="btn" id="rc-btn" title="Show what an unchecked AI would design (R)">◐ Reality check <span class="note">(R)</span></button>
+  <button class="btn primary" id="solve" style="display:none; padding:11px; font-size:14px; box-shadow:0 8px 22px rgba(31,74,51,.3)">✦ Auto-fit my design</button>
+  <div class="stats" id="stats"></div>
+  <div id="list"></div>
+  <div class="note">Concept design. Have a qualified designer review it before you build.</div>
+</div>
+
+<div class="panel" id="explorehead"><b>Available lots</b><span id="filterchip">All lots</span><span class="note">Say “cheapest lot in Leslieville” or “lots under 1.5 million”</span></div>
+<div class="panel" id="lotcard"></div>
+<div class="panel" id="reality"></div>
+<div class="panel" id="reply"></div>
+<div class="panel" id="voice">
+  <button id="orb" title="Talk (or press space)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+  <input id="say" placeholder="Talk to VoiceOS (double-tap fn: “ArchiDaddy, add a garden suite…”) or type here" autocomplete="off">
+  <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px"><button class="btn primary" id="go">Design</button><span id="vsrc">voice: VoiceOS</span></div>
+</div>
+<script type="module" src="/web/app.js"></script>
+</body>
+</html>
