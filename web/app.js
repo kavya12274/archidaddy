@@ -8,6 +8,7 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { makeBuilding, makeTree, makeHedge } from "/web/architecture.js";
 import { initExplore } from "/web/explore.js";
@@ -55,6 +56,14 @@ controls.target.set(0, 2, 0);
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
+// soft contact shadows where walls meet the ground and roofs meet walls (like an architectural render)
+let ao = null;
+try {
+  ao = new GTAOPass(scene, camera, innerWidth, innerHeight);
+  ao.updateGtaoMaterial({radius: 1.2, distanceExponent: 1.5, thickness: 1.0, scale: 1.0, samples: 12});
+  ao.blendIntensity = 0.85;
+  composer.addPass(ao);
+} catch (e) { ao = null; }                        // older graphics: skip it, everything else still works
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.12, 0.4, 0.95);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
@@ -384,6 +393,20 @@ $("#solve").onclick = async () => {
   $("#solve").textContent = "✦ Auto-fit my design";
 };
 $("#say").addEventListener("keydown", e => { if (e.key === "Enter") design($("#say").value); });
+// VoiceOS dictation types straight into this box: end with "go" (or "send it") and it sends by itself
+let goTimer = null;
+$("#say").addEventListener("input", () => {
+  clearTimeout(goTimer);
+  goTimer = setTimeout(() => {
+    const v = $("#say").value.trim();
+    const m = /^(.*?)[\s,.!]*\b(go|send it|send|do it)[\s.!]*$/i.exec(v);
+    if (m && m[1].trim().length > 2) { $("#say").value = m[1].trim(); design(m[1].trim()); }
+  }, 350);
+});
+// keep the box ready for dictation: focus it whenever you're not typing elsewhere
+function focusSay() { const a = document.activeElement; if (!a || a === document.body || a.tagName === "CANVAS") $("#say").focus({preventScroll: true}); }
+addEventListener("click", () => setTimeout(focusSay, 50));
+setTimeout(focusSay, 2500);
 
 // Voice: one small adapter, so a different speech service (e.g. Voice OS) can plug in without touching the rest.
 // A provider is {name, start(onPartial, onFinal, onEnd), stop()}. Set window.ArchiVoice to use another one.
@@ -415,13 +438,15 @@ function talk() {
   });
 }
 $("#orb").onclick = () => {
-  reply(`<div class="who">🎙 TALK WITH VOICEOS</div>Double-tap your VoiceOS key (usually fn) and say <b>“ArchiDaddy, …”</b>, for example “ArchiDaddy, add a two-storey garden suite for my parents” or “ArchiDaddy, show me the cheapest lot in Leslieville”. Your design updates here live.`);
+  reply(`<div class="who">🎙 TALK WITH VOICEOS</div><b>Hold fn</b> and say your idea, ending with <b>“go”</b>. VoiceOS types it here and it sends by itself.<br>Or hold <b>Control + Option</b> for VoiceOS Agent Mode and say <b>“ArchiDaddy, …”</b>. Either way the design updates here live.`);
+  $("#say").focus();
 };
 
 
 // ---------------------------------------------------------------- Design / Explore Toronto
+let quietUntil = 0;                                     // while VoiceOS is answering, the page stays quiet
 const explore = initExplore({
-  speak, reply,
+  speak: (t) => { if (Date.now() > quietUntil) speak(t); }, reply,
   onDesignHere: (d, lot) => {
     realworld.setLocation({lat: lot.lat, lng: lot.lng});
     state.design = {lot: {...d.lot}, house: d.house || state.design.house, addition: d.addition || null, suite: d.suite || null};
@@ -448,7 +473,7 @@ let fly = null;
 function flyTo() { fly = {t: 0, from: camera.position.clone(), to: new THREE.Vector3(DP * 1.15, DP * 1.05, DP * 1.5)}; }
 addEventListener("resize", () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight); labels.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
+  renderer.setSize(innerWidth, innerHeight); labels.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); ao?.setSize(innerWidth, innerHeight);
 });
 const clock = new THREE.Clock();
 function loop() {
@@ -487,11 +512,12 @@ setInterval(async () => {
         setMode("explore");
         $("#vos").classList.remove("live"); $("#vos span").textContent = "VoiceOS · connected"; $("#orb").classList.remove("busy");
         if (st.said) reply(`<div class="who">🎙 VOICEOS · EXPLORE</div><div class="said">“${esc(st.said)}”</div>`);
+        quietUntil = Date.now() + 10000;
         explore.structured(st.map);
       } else if (!first && st.result && st.client !== CLIENT) {
         take(st.result);
         $("#vos").classList.remove("live"); $("#vos span").textContent = "VoiceOS · connected"; $("#orb").classList.remove("busy");
-        if (st.said) { reply(`<div class="who">🎙 VOICEOS</div><div class="said">“${esc(st.said)}”</div>${esc(st.reply || "Updated your design.")}`); speak(st.reply || "Updated your design."); }
+        if (st.said) reply(`<div class="who">🎙 VOICEOS</div><div class="said">“${esc(st.said)}”</div>${esc(st.reply || "Updated your design.")}`);   // VoiceOS speaks this itself
       }
     }
   } catch (e) {}

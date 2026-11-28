@@ -48,6 +48,21 @@ const charcoal = canvasTex((g, w, h) => {
   for (let x = 0; x < w; x += 64) { g.fillStyle = "rgba(255,255,255,.06)"; g.fillRect(x, 0, 2, h); }
   for (let y = 0; y < h; y += 128) { g.fillStyle = "rgba(0,0,0,.3)"; g.fillRect(0, y, w, 2); }
 });
+const lap = canvasTex((g, w, h) => {                                             // painted lap siding (takes any colour)
+  g.fillStyle = "#ffffff"; g.fillRect(0, 0, w, h);
+  for (let y = 0; y < h; y += 24) { const grd = g.createLinearGradient(0, y, 0, y + 24); grd.addColorStop(0, "#ffffff"); grd.addColorStop(.82, "#ececec"); grd.addColorStop(1, "#bdbdbd"); g.fillStyle = grd; g.fillRect(0, y, w, 24); }
+});
+const shingle = canvasTex((g, w, h) => {                                         // asphalt shingles (takes any colour)
+  g.fillStyle = "#d9d9d9"; g.fillRect(0, 0, w, h);
+  for (let y = 0, row = 0; y < h; y += 22, row++) for (let x = (row % 2) * -16; x < w; x += 32) {
+    const v = 175 + Math.random() * 55; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x + 1, y, 30, 20);
+    g.fillStyle = "rgba(0,0,0,.35)"; g.fillRect(x, y + 18, 32, 4);
+  }
+});
+const seamLight = canvasTex((g, w, h) => {
+  g.fillStyle = "#e8e8e8"; g.fillRect(0, 0, w, h);
+  for (let x = 0; x < w; x += 32) { g.fillStyle = "rgba(255,255,255,.6)"; g.fillRect(x, 0, 3, h); g.fillStyle = "rgba(0,0,0,.28)"; g.fillRect(x + 3, 0, 2, h); }
+});
 const cache = new Map();
 function cached(key, make) { if (!cache.has(key)) cache.set(key, make()); return cache.get(key); }
 const r1 = (v) => Math.max(.5, Math.round(v * 2) / 2);        // round texture repeats so materials can be reused
@@ -65,12 +80,23 @@ const M = {
   brick: (rx, ry) => cached(`brick${r1(rx)}x${r1(ry)}`, () => { const t = brick.clone(); t.needsUpdate = true; t.repeat.set(r1(rx), r1(ry)); return new THREE.MeshStandardMaterial({map: t, roughness: .9}); }),
   charcoal: (rx, ry) => cached(`char${r1(rx)}x${r1(ry)}`, () => { const t = charcoal.clone(); t.needsUpdate = true; t.repeat.set(r1(rx), r1(ry)); return new THREE.MeshStandardMaterial({map: t, roughness: .55, metalness: .25}); }),
   white: () => cached("white", () => new THREE.MeshStandardMaterial({color: 0xf7f4ee, roughness: .85})),
+  paint: (hex, rx, ry) => cached(`paint${hex}${r1(rx)}x${r1(ry)}`, () => { const t = lap.clone(); t.needsUpdate = true; t.repeat.set(1, r1(ry)); return new THREE.MeshStandardMaterial({map: t, color: new THREE.Color(hex), roughness: .75}); }),
+  shingles: (hex, rx, ry) => cached(`sh${hex}${r1(rx)}x${r1(ry)}`, () => { const t = shingle.clone(); t.needsUpdate = true; t.repeat.set(r1(rx), r1(ry)); return new THREE.MeshStandardMaterial({map: t, color: new THREE.Color(hex), roughness: .95}); }),
+  metal: (hex, rx, ry) => cached(`mt${hex}${r1(rx)}x${r1(ry)}`, () => { const t = seamLight.clone(); t.needsUpdate = true; t.repeat.set(r1(rx), r1(ry)); return new THREE.MeshStandardMaterial({map: t, color: new THREE.Color(hex), roughness: .45, metalness: .35}); }),
+  trim: (hex) => cached(`trim${hex}`, () => new THREE.MeshStandardMaterial({color: new THREE.Color(hex), roughness: .5, metalness: hex === "#1d2420" ? .5 : .1})),
   leaf: [0x4f7a46, 0x5f8b4f, 0x3f6b3a, 0x6c955a].map(c => new THREE.MeshStandardMaterial({color: c, roughness: .9, flatShading: true})),
   trunk: new THREE.MeshStandardMaterial({color: 0x6b4c33, roughness: .9}),
   bad: new THREE.MeshStandardMaterial({color: 0xB5603F, roughness: .7, transparent: true, opacity: .35, depthWrite: false}),
 };
 
+let TRIM = null;                                                                 // window/door frame material for the building being made
+function roofMat(style, rx, ry, classic) {                                       // the AI's roof colour; shingles on classic homes
+  const hex = style && style.roof_color;
+  if (classic) return M.shingles(hex || "#4a4d50", rx * 1.6, ry * 1.6);
+  return hex ? M.metal(hex, rx, ry) : M.roof(rx, ry);
+}
 function clad(style, w, h) {                                                     // the AI's cladding choice
+  if (style && style.wall_color) return M.paint(style.wall_color, w / 2, h / 1.2);  // painted siding in the chosen colour
   const c = (style && style.cladding) || "cedar";
   if (c === "brick") return M.brick(w / 1.6, h / 1.6);
   if (c === "charcoal") return M.charcoal(w / 2.5, h / 2.5);
@@ -84,13 +110,16 @@ function mesh(geo, mat, x, y, z, shadow = true) {
 const B = (w, h, d) => new THREE.BoxGeometry(w, h, d);
 
 // A framed window or glass door, set into a wall. `axis` = "z" (front/back wall) or "x" (side wall).
+let GRID = false;
 function windowUnit(w, h, axis, warm = false) {
+  const grid = GRID;
   const g = new THREE.Group(), t = 0.08, depth = 0.18;
   const glass = mesh(axis === "z" ? B(w, h, 0.04) : B(0.04, h, w), warm ? M.glassWarm : M.glass, 0, 0, 0, false);
   g.add(glass);
   const bars = [[0, h / 2, w + t, t], [0, -h / 2, w + t, t], [-w / 2, 0, t, h], [w / 2, 0, t, h]];
   if (w > 1.6) bars.push([0, 0, t * .7, h]);                                     // a mullion on wide windows
-  for (const [px, py, bw, bh] of bars) g.add(mesh(axis === "z" ? B(bw, bh, depth) : B(depth, bh, bw), M.frame, axis === "z" ? px : 0, py, axis === "z" ? 0 : px, false));
+  if (grid && h < 2.3) { bars.push([0, 0, t * .5, h]); bars.push([0, 0, w, t * .5]); }   // classic muntin grid
+  for (const [px, py, bw, bh] of bars) g.add(mesh(axis === "z" ? B(bw, bh, depth) : B(depth, bh, bw), TRIM || M.frame, axis === "z" ? px : 0, py, axis === "z" ? 0 : px, false));
   if (h < 2.3) {                                                                  // a stone sill under real windows (not doors)
     g.add(mesh(axis === "z" ? B(w + .25, .07, .26) : B(.26, .07, w + .25), M.slab, 0, -h / 2 - .05, axis === "z" ? .08 : 0, false));
   }
@@ -104,6 +133,9 @@ export function makeBuilding(kind, b, X, Z, opts = {}) {
   const w = b.x1 - b.x0, d = b.y1 - b.y0, cx = X(b.x0) + w / 2, cz = Z(b.y0) - d / 2;
   g.position.set(cx, 0, cz);
   const front = d / 2, back = -d / 2;                                             // local z of the walls
+  const st = opts.style || {};
+  TRIM = st.trim_color ? M.trim(st.trim_color) : (st.windows === "classic" ? M.trim("#f4f1ea") : M.frame);
+  GRID = st.windows === "classic";
   if (kind === "house") house(g, w, d, b, front, back, opts);
   else if (kind === "addition") addition(g, w, d, b, front, back, opts);
   else suite(g, w, d, b, front, back, opts);
@@ -128,7 +160,7 @@ function house(g, w, d, b, front, back, opts) {
   if (roofKind === "gable") {
     const over = .55, half = w / 2 + over, slope = Math.atan2(roofH, w / 2), len = Math.hypot(half, roofH * (half / (w / 2)));
     for (const side of [-1, 1]) {
-      const p = mesh(B(len, .18, d + over * 2), M.roof(len / 1.2, 1), side * half / 2, wallH + roofH / 2 + .05, 0);
+      const p = mesh(B(len, .18, d + over * 2), roofMat(style, len / 1.2, (d + over * 2) / 3, win === "classic" || cl === "brick"), side * half / 2, wallH + roofH / 2 + .05, 0);
       p.rotation.z = -side * slope; g.add(p);
     }
     const tri = new THREE.Shape([new THREE.Vector2(-w / 2, 0), new THREE.Vector2(w / 2, 0), new THREE.Vector2(0, roofH)]);
@@ -141,7 +173,7 @@ function house(g, w, d, b, front, back, opts) {
     const shape = new THREE.Shape([new THREE.Vector2(-d / 2, 0), new THREE.Vector2(d / 2, 0), new THREE.Vector2(d / 2, rise), new THREE.Vector2(-d / 2, 0)]);
     const wedge = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, {depth: w, bevelEnabled: false}), clad(style, d, rise));
     wedge.rotation.y = Math.PI / 2; wedge.position.set(-w / 2, wallH, 0); wedge.castShadow = true; g.add(wedge);
-    const roof = mesh(B(w + .7, .18, len), M.roof(1, len / 1.2), 0, wallH + rise / 2 + .1, 0); roof.rotation.x = ang; g.add(roof);
+    const roof = mesh(B(w + .7, .18, len), roofMat(style, 1, len / 1.2, false), 0, wallH + rise / 2 + .1, 0); roof.rotation.x = ang; g.add(roof);
   } else {                                                                        // flat: thin slab, deep overhang, parapet line
     g.add(mesh(B(w + 1.0, .26, d + 1.0), M.slab, 0, wallH + .13, 0));
     g.add(mesh(B(w + 1.0, .08, d + 1.0), M.frame, 0, wallH + .3, 0));
@@ -176,8 +208,24 @@ function house(g, w, d, b, front, back, opts) {
   // covered front porch with two posts and a little roof
   const pw = Math.min(3.2, w * .45), px = -w * .22;
   g.add(mesh(B(pw, .2, 1.8), M.deck(), px, .3, front + .9));
-  for (const sx of [-1, 1]) g.add(mesh(B(.16, 2.55, .16), M.white(), px + sx * (pw / 2 - .15), 1.5, front + 1.65));
+  for (const sx of [-1, 1]) g.add(mesh(B(.16, 2.55, .16), TRIM === M.frame ? M.white() : TRIM, px + sx * (pw / 2 - .15), 1.5, front + 1.65));
   g.add(mesh(B(pw + .3, .16, 2.0), M.roof(1, 1), px, 2.86, front + .9));
+  // porch railing between the posts
+  g.add(mesh(B(pw - .3, .07, .07), TRIM, px, 1.05, front + 1.65));
+  for (let i = 1; i < 6; i++) g.add(mesh(B(.04, .7, .04), TRIM, px - (pw - .3) / 2 + i * (pw - .3) / 6, .72, front + 1.65));
+  // a dormer on the front slope of a gable roof (a real-house detail)
+  if (roofKind === "gable" && w >= 6.5 && roofH > 2) {
+    const dw = 1.8, dh = 1.5, dz = front - Math.min(2.2, d * .25);
+    g.add(mesh(B(dw, dh, 1.6), clad(style, dw, dh), w * .2, wallH + roofH * .38, dz + .2));
+    const dwin = windowUnit(1.1, .95, "z"); dwin.position.set(w * .2, wallH + roofH * .4, dz + 1.02); g.add(dwin);
+    for (const side of [-1, 1]) {
+      const dr = mesh(B(1.3, .1, 1.9), roofMat(style, 1, 1, win === "classic" || cl === "brick"), w * .2 + side * .48, wallH + roofH * .38 + dh / 2 + .28, dz + .2);
+      dr.rotation.z = -side * .6; g.add(dr);
+    }
+  }
+  // driveway beside the house, from the street to the front wall
+  const yard = Math.max(0, (b.y0 || 6) - .2);
+  if (yard > 1) g.add(mesh(B(2.8, .05, yard), M.concrete, w / 2 - 1.6, .025, front + yard / 2));
   // garden: a front path and two shrubs
   g.add(mesh(B(1.1, .04, 4.5), M.concrete, px, .02, front + 3.6));
   for (const sx of [-1, 1]) g.add(mesh(new THREE.IcosahedronGeometry(.55, 0), M.leaf[(sx + 2) % 4], w * .2 + sx * .9, .45, front + .6));

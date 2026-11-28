@@ -32,6 +32,10 @@ STYLE: pick the look like a real architect, from the person's words and taste (l
 - roof: "gable" (classic pitched), "flat" (modern, crisp), "shed" (single slope, contemporary)
 - cladding: "cedar" (warm wood), "brick" (Toronto red brick), "white" (clean white render), "charcoal" (dark modern panels)
 - windows: "large" (floor-to-ceiling glass), "ribbon" (long horizontal strips), "classic" (punched windows)
+- wall_color, roof_color, trim_color: a colour as a hex code like "#2f4a6d" when the person names colours
+  (e.g. "navy blue walls" -> wall_color "#2f4a6d", "black roof" -> roof_color "#23262a", "white trim" -> trim_color "#f4f1ea").
+  Pick tasteful, real-world paint shades (sage "#9cae94", forest "#2f5d46", navy "#2f4a6d", charcoal "#3a3d40", cream "#efe6d2",
+  terracotta "#b5603f", slate "#5f6b73", red "#9e3b32", yellow "#d9b44a"). Use "" for any colour they didn't mention.
 Translate taste words: modern/minimal -> flat + white or charcoal + large; Scandinavian/cozy/warm -> gable + cedar;
 traditional/heritage/Toronto classic -> gable + brick + classic; industrial -> flat + charcoal + ribbon; contemporary -> shed + cedar + large.
 If they say nothing about style on their first request, choose a beautiful modern default that suits the project.
@@ -50,8 +54,9 @@ def _schema():
         "style": {"type": "object", "properties": {
             "roof": {"type": "string", "enum": ["", "gable", "flat", "shed"]},
             "cladding": {"type": "string", "enum": ["", "cedar", "brick", "white", "charcoal"]},
-            "windows": {"type": "string", "enum": ["", "large", "ribbon", "classic"]}},
-            "required": ["roof", "cladding", "windows"], "additionalProperties": False},
+            "windows": {"type": "string", "enum": ["", "large", "ribbon", "classic"]},
+            "wall_color": {"type": "string"}, "roof_color": {"type": "string"}, "trim_color": {"type": "string"}},
+            "required": ["roof", "cladding", "windows", "wall_color", "roof_color", "trim_color"], "additionalProperties": False},
         "reply": {"type": "string"}},
         "required": ["changes", "style", "reply"], "additionalProperties": False}
 
@@ -103,9 +108,14 @@ def design_from_words(said, design, client=None):
     data, info = ask_json("studio_design", SYSTEM, prompt, _schema(), max_tokens=1200, client=client)
     new, kept, dropped = apply(design, data.get("changes"), said)
     style = dict((design or {}).get("style") or {})              # the AI's style picks ("" = keep)
+    import re as _re
     for k, v in (data.get("style") or {}).items():
         if v in ("gable", "flat", "shed", "cedar", "brick", "white", "charcoal", "large", "ribbon", "classic"):
             style[k] = v
+        elif k.endswith("_color") and isinstance(v, str) and _re.fullmatch(r"#[0-9a-fA-F]{6}", v.strip()):
+            style[k] = v.strip().lower()                       # a real hex colour only
+    if (data.get("style") or {}).get("cladding") and not (data.get("style") or {}).get("wall_color"):
+        style.pop("wall_color", None)                          # a new cladding choice replaces an old paint colour
     new["style"] = style
     import copy as _copy
     raw = _copy.deepcopy(new)                                     # the AI's proposal, before the engine sizes it
