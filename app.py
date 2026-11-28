@@ -40,6 +40,7 @@ _TTS_CACHE = {}
 
 
 _TTS_DAY = {"day": None, "chars": 0, "visitors": {}}
+TTS_LAST_ERROR = {"error": ""}
 TTS_SITE_CHARS = int(os.environ.get("TTS_SITE_DAILY_CHARS", "8000"))   # public site: ElevenLabs characters a day
 TTS_VISITOR = int(os.environ.get("TTS_VISITOR_DAILY", "40"))           # public site: spoken replies per visitor a day
 
@@ -194,6 +195,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({"error": "Use POST for MCP messages."}, status=405)
         if path == "/api/state":
             return self.send(STATE)
+        if path == "/api/voice-status":        # is the ElevenLabs voice set up? (says yes/no, never shows the key)
+            from checker.ai_client import load_env
+            has = bool(os.environ.get("ELEVENLABS_API_KEY") or load_env().get("ELEVENLABS_API_KEY"))
+            return self.send({"key_set": has, "last_error": TTS_LAST_ERROR["error"]})
         self.send({"error": "not found"}, status=404)
 
     def do_POST(self):
@@ -207,7 +212,14 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/tts":               # ElevenLabs voice: text -> mp3
                 try:
                     audio = tts(body.get("text")) if tts_allowed(self.visitor(), body.get("text")) else None
-                except Exception:
+                except Exception as e:                # keep the reason (never the key) so problems can be fixed
+                    detail = ""
+                    try:
+                        detail = e.read().decode("utf-8", "replace")[:200]
+                    except Exception:
+                        pass
+                    TTS_LAST_ERROR.update(error=f"{type(e).__name__}: {getattr(e, 'code', '')} {detail or e}"[:300])
+                    print("voice error:", TTS_LAST_ERROR["error"], file=sys.stderr, flush=True)
                     audio = None
                 if not audio:
                     return self.send({"error": "voice unavailable"}, status=503)
