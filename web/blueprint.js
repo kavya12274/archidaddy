@@ -40,7 +40,7 @@ export function blueprintSVG(r, view = "plan") {
     for (const b of boxes) {
       rect(px(b.x0), py(b.y1), (b.x1 - b.x0) * s, (b.y1 - b.y0) * s, b.part === "suite" ? "bld2" : "bld");
       if (b.part === "house" && style.roof !== "flat") line(px((b.x0 + b.x1) / 2), py(b.y0), px((b.x0 + b.x1) / 2), py(b.y1), "ridge");   // roof ridge
-      text(px((b.x0 + b.x1) / 2), py((b.y0 + b.y1) / 2) - 6, b.label || NAMES[b.part], "lbl");
+      text(px((b.x0 + b.x1) / 2), py((b.y0 + b.y1) / 2) - 6, NAMES[b.part], "lbl");
       text(px((b.x0 + b.x1) / 2), py((b.y0 + b.y1) / 2) + 14, `${f1(b.x1 - b.x0)} × ${f1(b.y1 - b.y0)} m · ${b.storeys} storey${b.storeys > 1 ? "s" : ""}`, "small");
     }
     // lot dimensions + setbacks
@@ -101,7 +101,7 @@ export function blueprintSVG(r, view = "plan") {
       dim(px(u0), pz(0), px(u1), pz(0), f1(w), 44 + (b.part === "suite" ? 30 : 0));
       dim(px(u1), pz(0), px(u1), pz(b.h), f1(b.h), 30);
       const hidden = order.slice(order.indexOf(b) + 1).some(n => (front ? n.x0 : n.y0) <= u0 + .1 && (front ? n.x1 : n.y1) >= u1 - .1 && n.h >= b.h - .1);
-      if (!hidden) text(px(u0 + w / 2), pz(b.h) - 14, b.label || NAMES[b.part], "lbl");
+      if (!hidden) text(px(u0 + w / 2), pz(b.h) - 14, NAMES[b.part], "lbl");
     }
     // parts hidden behind a nearer building: dashed outline (architectural "hidden line"), labelled
     for (const b of order.slice(0, -1)) {
@@ -110,7 +110,7 @@ export function blueprintSVG(r, view = "plan") {
       const covered = near.some(n => (front ? n.x0 : n.y0) <= u0 + .1 && (front ? n.x1 : n.y1) >= u1 - .1 && n.h >= b.h - .1);
       if (covered) {
         rect(px(u0), pz(b.h), (u1 - u0) * s, b.h * s, "hid");
-        text(px((u0 + u1) / 2), pz(b.h * .5), `${b.label || NAMES[b.part]} (BEHIND)`, "small");
+        text(px((u0 + u1) / 2), pz(b.h * .5), `${NAMES[b.part]} (BEHIND)`, "small");
       }
     }
     if (front) { line(px(0), gy + 4, px(0), gy - 8, "ln"); line(px(span), gy + 4, px(span), gy - 8, "ln"); text(px(0), gy + 26, "LOT LINE", "small"); text(px(span), gy + 26, "LOT LINE", "small"); }

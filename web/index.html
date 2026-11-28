@@ -212,6 +212,12 @@
   body.blueprint #bpbar { display: flex; } #bpbar b { color: var(--forest); margin-right: 6px; }
   #bpbar .btn { padding: 6px 12px; font-size: 13px; } #bpbar .btn.on { background: var(--forest); color: var(--ivory); border-color: var(--forest); }
   .modes button { font-size: 12.5px; padding: 8px 4px; }
+
+  /* As imagined / fitted banner */
+  #imag { left: 50%; transform: translateX(-50%); top: 74px; padding: 10px 12px 10px 16px; display: none; align-items: center; gap: 14px; max-width: min(720px, calc(100vw - 760px)); animation: slide .4s ease; }
+  #imag b { display: block; color: var(--forest); font-size: 15px; } #imag span { font-size: 13px; color: var(--muted); }
+  #imag .btn { white-space: nowrap; padding: 9px 12px; }
+  body.explore #imag, body.blueprint #imag { display: none !important; }
 </style>
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
@@ -235,7 +241,7 @@
   <p class="lead">ArchiDaddy is your AI architect for Toronto homes. Tell it what you want and it designs it in 3D, sized to fit your lot.</p>
   <div class="steps">
     <div class="step"><div class="num">1</div><div><b>Talk to VoiceOS</b><p><b>Hold <kbd>fn</kbd></b>, say your idea and end with <b>“go”</b>: VoiceOS types it into the box and it sends by itself. Or hold <kbd>control</kbd> + <kbd>option</kbd> for VoiceOS Agent Mode and say <b>“ArchiDaddy, …”</b>. You can also just type.</p></div></div>
-    <div class="step"><div class="num">2</div><div><b>Watch it design</b><p>Say what you want: an addition, a garden suite, a style like “modern” or “cozy cedar”, or <b>anything</b>: a skyscraper, a museum, a twisting tower. ArchiDaddy designs it, sizes it to your lot and tells you what it changed.</p></div></div>
+    <div class="step"><div class="num">2</div><div><b>Watch it design</b><p>Say what you want: an addition, a garden suite, a style like “modern” or “cozy cedar”. ArchiDaddy designs it, sizes it to your lot and tells you what it changed.</p></div></div>
     <div class="step"><div class="num">3</div><div><b>Explore Toronto</b><p>Switch to <b>🌍 Explore Toronto</b> to fly over a 3D satellite map. Tap a lot to see its price, what fits on it and the listing contact, then say <b>“design here”</b>.</p></div></div>
     <div class="step"><div class="num">4</div><div><b>Fine-tune</b><p>Drag the sliders on the left, move the sun to see shadows, and press <b>✦ Auto-fit</b> if anything needs adjusting. Drag to orbit the 3D view and scroll to zoom.</p></div></div>
   </div>
@@ -244,7 +250,6 @@
       <button class="chip" data-say="Add a two-storey garden suite for my parents, as big as possible">“ArchiDaddy, add a two-storey garden suite for my parents”</button>
       <button class="chip" data-say="Make it modern with a flat roof and charcoal cladding">“…make it modern with a flat roof”</button>
       <button class="chip" data-say="Add a 4 metre rear addition">“…add a 4 metre rear addition”</button>
-      <button class="chip" data-say="Design an iconic 60 storey twisting glass tower on a stone podium">“…design an iconic 60-storey twisting tower”</button>
       <button class="chip" data-say="Show me the cheapest lot in Leslieville">“…show me the cheapest lot in Leslieville”</button>
       <button class="chip" data-say="Show me lots under 1.5 million with room for a garden suite">“…lots under 1.5 million”</button>
     </div></div>
@@ -286,6 +291,7 @@
 <div class="panel" id="explorehead"><b>Available lots</b><span id="filterchip">All lots</span><span class="note">Say “cheapest lot in Leslieville” or “lots under 1.5 million”</span></div>
 <div class="panel" id="lotcard"></div>
 <div class="panel" id="reality"></div>
+<div class="panel" id="imag"></div>
 <div class="panel" id="reply"></div>
 <div class="panel" id="voice">
   <button id="orb" title="Talk (or press space)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>

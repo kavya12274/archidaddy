@@ -122,8 +122,9 @@ def design_from_words(said, design, client=None):
     result = check(new)
     result.update({"reply": data.get("reply", ""), "ai_changes": kept, "ai_dropped": dropped, "ai": info, "said": said})
     try:                                                          # Reality Check: unchecked AI vs fitted (code-measured)
-        from .reality import compare
+        from .reality import compare, imagined_boxes
         result["reality"] = compare(raw, result)
+        result["imagined"] = {"boxes": imagined_boxes(raw, result)}
     except Exception:
         result["reality"] = None
     return result

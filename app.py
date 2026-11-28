@@ -127,12 +127,6 @@ class Handler(BaseHTTPRequestHandler):
                 r = check(body.get("design", {}))
                 store(r, client)
                 return self.send(r)
-            if path == "/api/freeform":          # size a freeform building (towers, landmarks) to its site
-                from checker.freeform import check as free_check
-                r = free_check(body.get("design", {}))
-                STATE["free"] = r.get("design")
-                store(r, client)
-                return self.send(r)
             if path == "/api/autofit":           # shrink only what doesn't fit
                 from checker.studio import solve
                 r = solve(body.get("design", {}))
@@ -166,16 +160,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/ai/design":         # words -> design (the AI proposes, the engine sizes it)
                 from checker.ai_client import AIError
                 from checker.studio_ai import design_from_words
-                from checker.freeform_ai import wants_freeform, freeform_from_words
                 try:
-                    said, design = body.get("said", ""), body.get("design", {})
-                    free = STATE.get("free") or {}
-                    if wants_freeform(said, body.get("kind") or STATE.get("mode")):   # towers / landmarks / anything
-                        r = freeform_from_words(said, free)
-                        STATE["free"], STATE["mode"] = r.get("design"), "freeform"
-                    else:
-                        r = design_from_words(said, design)
-                        STATE["mode"] = "home"
+                    r = design_from_words(body.get("said", ""), body.get("design", {}))
                 except AIError as e:
                     return self.send({"error": str(e), "friendly": True}, status=400)
                 if not r.get("error"):

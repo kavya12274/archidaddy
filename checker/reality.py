@@ -63,3 +63,29 @@ def compare(raw, result):
                             "checked": ({**{k: fitted[k] for k in ("x0", "x1", "y0", "y1", "h")}, "area_m2": round(area_c)} if fitted else None),
                             "envelope": {k: round(v, 2) for k, v in envbox.items()}, "overshoot": o})
     return best[1] if best else None
+
+
+def imagined_boxes(raw, result):
+    """The design exactly as asked (before anything was sized to fit), as boxes to draw. Nothing is clamped."""
+    env = result.get("envelope") or {}
+    if env.get("stop") or not env.get("lot"):
+        return []
+    fr, depth = env["lot"]["frontage"], env["lot"]["depth"]
+    fitted_house = (result.get("design") or {}).get("house") or {}
+    h = {**{"front": 6, "side": 1.2, "depth": 12, "storeys": 2, "height": 9}, **fitted_house, **((raw or {}).get("house") or {})}
+    boxes = [{"part": "house", "x0": h["side"], "x1": fr - h["side"], "y0": h["front"], "y1": h["front"] + h["depth"], "h": h["height"], "storeys": int(h["storeys"])}]
+    y = h["front"] + h["depth"]
+    a = (raw or {}).get("addition")
+    if a:
+        st = int(a.get("storeys") or 1)
+        d = float(a.get("depth") or 4)
+        boxes.append({"part": "addition", "x0": h["side"], "x1": fr - h["side"], "y0": y, "y1": y + d, "h": float(a.get("height") or (3.6 if st == 1 else 6.5)), "storeys": st})
+    s = (raw or {}).get("suite")
+    if s:
+        st = int(s.get("storeys") or 2)
+        w, d = float(s.get("width") or 6), float(s.get("depth") or 6)
+        rear = float(s.get("rear") if s.get("rear") is not None else 0.6)
+        x0 = (fr - w) / 2
+        boxes.append({"part": "suite", "x0": round(x0, 2), "x1": round(x0 + w, 2), "y0": round(depth - rear - d, 2), "y1": round(depth - rear, 2),
+                      "h": float(s.get("height") or (7.5 if st >= 2 else 4.0)), "storeys": st})
+    return boxes

@@ -14,7 +14,6 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { makeBuilding, makeTree, makeHedge } from "/web/architecture.js";
 import { initExplore } from "/web/explore.js";
 import { blueprintSVG } from "/web/blueprint.js";
-import { makeFreeform, makeCity } from "/web/freeform.js";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
@@ -28,7 +27,7 @@ const SLIDERS = {
 };
 
 const GHOST = 0xE4572E;
-const state = {kind: "home", free: null, reality: null, showReality: false, design: {lot: {}, house: {front: 6, side: 1.2, depth: 12, storeys: 2, height: 9}, addition: null, suite: null},
+const state = {imagined: null, showImagined: false, reality: null, showReality: false, design: {lot: {}, house: {front: 6, side: 1.2, depth: 12, storeys: 2, height: 9}, addition: null, suite: null},
                result: null, selected: "house", lastChanges: [], pulse: 0};
 try { const saved = JSON.parse(localStorage.getItem("archidaddyDesign") || "null"); if (saved && saved.house) state.design = saved; } catch (e) {}
 
@@ -145,74 +144,9 @@ function shownBoxes() {                    // boxes in mid-animation (grow/shrin
     return {...b, x0: L("x0"), x1: L("x1"), y0: L("y0"), y1: L("y1"), h: L("h")};
   });
 }
-function drawGhost() {
-  // Reality Check: the unchecked AI's proposal as a dashed orange-red ghost, solid where it pokes outside
-  const rc = state.reality;
-  if (state.showReality && rc && rc.unchecked) {
-    const u = rc.unchecked, e = rc.envelope, grp = new THREE.Group();
-    const geo = new THREE.BoxGeometry(u.x1 - u.x0, u.h, u.y1 - u.y0);
-    const pos = new THREE.Vector3(X(u.x0) + (u.x1 - u.x0) / 2, u.h / 2, Z(u.y0) - (u.y1 - u.y0) / 2);
-    const body = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({color: GHOST, transparent: true, opacity: .15, depthWrite: false}));
-    body.position.copy(pos); grp.add(body);
-    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineDashedMaterial({color: GHOST, dashSize: .6, gapSize: .4}));
-    edges.computeLineDistances(); edges.position.copy(pos); grp.add(edges);
-    const solid = new THREE.MeshStandardMaterial({color: GHOST, transparent: true, opacity: .7, depthWrite: false});
-    const slab = (x0, x1, h0, h1, y0, y1) => {            // lot coords: x across, y back from street
-      if (x1 - x0 < .05 || h1 - h0 < .05 || y1 - y0 < .05) return;
-      const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, h1 - h0, y1 - y0), solid);
-      m.position.set(X(x0) + (x1 - x0) / 2, (h0 + h1) / 2, Z(y0) - (y1 - y0) / 2); grp.add(m);
-    };
-    slab(u.x0, Math.min(u.x1, e.x0), 0, u.h, u.y0, u.y1);        // left
-    slab(Math.max(u.x0, e.x1), u.x1, 0, u.h, u.y0, u.y1);        // right
-    slab(u.x0, u.x1, 0, u.h, u.y0, Math.min(u.y1, e.y0));        // toward the house / street
-    slab(u.x0, u.x1, 0, u.h, Math.max(u.y0, e.y1), u.y1);        // past the back
-    slab(u.x0, u.x1, e.h, u.h, u.y0, u.y1);                      // too tall
-    world.add(grp);
-    const t = label(`✗ Unchecked AI · ${u.area_m2} m²`, "ghost"); t.position.set(pos.x, u.h + 1.2, pos.z); world.add(t);
-  }
-}
-let freeKey = "", freeGroup = null;
-function drawFree(r) {
-  const site = r.design.site, env = r.envelope;
-  FR = site.frontage; DP = site.depth;
-  if (hoodKey !== `free${FR}x${DP}`) {                    // a downtown block around the site, built once
-    hoodKey = `free${FR}x${DP}`; clear(hood);
-    const sz = DP / 2 + 9;
-    const asphalt = asphaltTex.clone(); asphalt.needsUpdate = true; asphalt.repeat.set(40, 2);
-    const street = new THREE.Mesh(new THREE.PlaneGeometry(320, 14), new THREE.MeshStandardMaterial({map: asphalt, roughness: .95}));
-    street.rotation.x = -Math.PI / 2; street.position.set(0, .02, sz); street.receiveShadow = true; hood.add(street);
-    for (let i = -12; i <= 12; i++) { const dash = new THREE.Mesh(new THREE.PlaneGeometry(3, .2), new THREE.MeshBasicMaterial({color: 0xe8d77a})); dash.rotation.x = -Math.PI / 2; dash.position.set(i * 8, .03, sz); hood.add(dash); }
-    const plaza = new THREE.Mesh(new THREE.PlaneGeometry(FR + 8, DP + 8), mat(0xd9d4ca, {roughness: .9}));
-    plaza.rotation.x = -Math.PI / 2; plaza.position.y = .03; plaza.receiveShadow = true; hood.add(plaza);
-    hood.add(makeCity(FR, DP, X, Z));
-    for (let i = -4; i <= 4; i++) hood.add(makeTree(i * 10 + 4, sz + 9, 1, i + 4));
-  }
-  // where a tower may go (faint), and the street-scale base height
-  const tw = env.tower, top = env.height_limit;
-  const zone = box(tw.x0, tw.x1, tw.y0, tw.y1, top, 0x2F5D46, {material: new THREE.MeshBasicMaterial({color: 0x2F5D46, transparent: true, opacity: .025, depthWrite: false})});
-  zone.castShadow = false; world.add(zone);
-  const ze = edgeLines(zone.geometry, 0x2F5D46, .35); ze.position.copy(zone.position); world.add(ze);
-  const lh = label(`height limit ${fmt(top)} m`, "dim"); lh.position.set(X(tw.x1), top + 2, Z(tw.y0)); world.add(lh);
-  // the building itself (rebuilt only when the design changes)
-  const key = JSON.stringify(r.design.masses);
-  if (key !== freeKey) { freeKey = key; freeGroup = makeFreeform(r.design, X, Z); }
-  world.add(freeGroup);
-  for (const m of r.design.masses) {
-    const h = m.base + m.floors * m.floor_h;
-    const t = label(`${m.name} · ${m.floors} floors · ${fmt(h)} m`); t.position.set(X(m.x), h + 4, Z(m.y)); world.add(t);
-  }
-  drawGhost();
-  for (const c of state.lastChanges.slice(0, 3)) {
-    const m = r.design.masses.find(x => x.name === c.part) || r.design.masses[0];
-    if (!m) continue;
-    const t = label(`↺ ${c.what} ${fmt(c.asked)} → ${fmt(c.allowed)}${c.what === "floor plate" ? " m²" : " m"} · ${c.why}`, "hit");
-    t.position.set(X(m.x + m.w / 2) + 3, Math.max(6, (m.base + m.floors * m.floor_h) * .55), Z(m.y)); world.add(t);
-  }
-}
 function draw() {
   const r = state.result;
   clear(world);
-  if (r && r.kind === "freeform") return drawFree(r);
   if (!r || !r.envelope || r.envelope.stop) return;
   const env = r.envelope;
   FR = env.lot.frontage; DP = env.lot.depth;
@@ -282,8 +216,9 @@ function draw() {
 
   // the design itself
   const failing = new Set(r.results.filter(x => x.status === "FAIL").map(x => x.part));
-  for (const b of shownBoxes()) {
-    const bad = (b.part === "suite" ? failing.has("Garden suite") : failing.has("Main house"));
+  const imag = state.showImagined && state.imagined && state.imagined.boxes;
+  for (const b of (imag ? state.imagined.boxes : shownBoxes())) {
+    const bad = !imag && (b.part === "suite" ? failing.has("Garden suite") : failing.has("Main house"));
     world.add(makeBuilding(b.part, b, X, Z, {bad, selected: state.selected === b.part, style: r.design.style || {}}));
     const tag = label(`${NAMES[b.part]} · ${fmt(b.x1 - b.x0)}×${fmt(b.y1 - b.y0)} m · ${fmt(b.h)} m`, bad ? "hit" : "");
     tag.position.set(X(b.x0) + (b.x1 - b.x0) / 2, b.h + 1.6, Z(b.y0) - (b.y1 - b.y0) / 2); world.add(tag);
@@ -296,9 +231,32 @@ function draw() {
     if (DP - back > 9) world.add(makeTree(X(FR - 1.6), Z(back + 3.5), .75, 3));
     world.add(makeHedge(X(.3), Z(back + .5), X(.3), Z(DP - .4)), makeHedge(X(FR - .3), Z(back + .5), X(FR - .3), Z(DP - .4)));
   }
-  drawGhost();
+  // Reality Check: the unchecked AI's proposal as a dashed orange-red ghost, solid where it pokes outside
+  const rc = state.reality;
+  if (state.showReality && rc && rc.unchecked) {
+    const u = rc.unchecked, e = rc.envelope, grp = new THREE.Group();
+    const geo = new THREE.BoxGeometry(u.x1 - u.x0, u.h, u.y1 - u.y0);
+    const pos = new THREE.Vector3(X(u.x0) + (u.x1 - u.x0) / 2, u.h / 2, Z(u.y0) - (u.y1 - u.y0) / 2);
+    const body = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({color: GHOST, transparent: true, opacity: .15, depthWrite: false}));
+    body.position.copy(pos); grp.add(body);
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineDashedMaterial({color: GHOST, dashSize: .6, gapSize: .4}));
+    edges.computeLineDistances(); edges.position.copy(pos); grp.add(edges);
+    const solid = new THREE.MeshStandardMaterial({color: GHOST, transparent: true, opacity: .7, depthWrite: false});
+    const slab = (x0, x1, h0, h1, y0, y1) => {            // lot coords: x across, y back from street
+      if (x1 - x0 < .05 || h1 - h0 < .05 || y1 - y0 < .05) return;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, h1 - h0, y1 - y0), solid);
+      m.position.set(X(x0) + (x1 - x0) / 2, (h0 + h1) / 2, Z(y0) - (y1 - y0) / 2); grp.add(m);
+    };
+    slab(u.x0, Math.min(u.x1, e.x0), 0, u.h, u.y0, u.y1);        // left
+    slab(Math.max(u.x0, e.x1), u.x1, 0, u.h, u.y0, u.y1);        // right
+    slab(u.x0, u.x1, 0, u.h, u.y0, Math.min(u.y1, e.y0));        // toward the house / street
+    slab(u.x0, u.x1, 0, u.h, Math.max(u.y0, e.y1), u.y1);        // past the back
+    slab(u.x0, u.x1, e.h, u.h, u.y0, u.y1);                      // too tall
+    world.add(grp);
+    const t = label(`✗ Unchecked AI · ${u.area_m2} m²`, "ghost"); t.position.set(pos.x, u.h + 1.2, pos.z); world.add(t);
+  }
   // where the law pushed back: a bright tag on the limit
-  for (const c of state.lastChanges.slice(0, 3)) {
+  for (const c of (state.showImagined ? [] : state.lastChanges.slice(0, 3))) {
     const b = r.boxes.find(x => x.part === c.part) || r.boxes[0];
     const t = label(`↺ ${c.what} ${fmt(c.asked)} → ${fmt(c.allowed)} m${c.why ? " · " + c.why : ""}`, "hit");
     t.position.set(X(b.x1) + 1.5, Math.max(2, b.h * .6), Z(b.y1)); world.add(t);
@@ -342,16 +300,15 @@ async function runCheck() {
 }
 function take(r) {
   if (r.reality !== undefined) state.reality = r.reality;     // only AI designs carry a Reality Check
+  if (r.imagined !== undefined) {                          // an AI design: show it exactly as asked first, if anything had to change
+    state.imagined = r.imagined; state.showImagined = !!r.imagined && (r.changes || []).length > 0;
+  } else state.showImagined = false;                       // sliders / auto-fit work on the fitted design
   if (state.result?.boxes && r.boxes) state.anim = {from: state.result.boxes, t: 0};
   state.result = r;
   state.lastChanges = r.changes || [];
   if (state.lastChanges.length) state.pulse = 1.4;
-  const wasKind = state.kind;
-  state.kind = r.kind === "freeform" ? "freeform" : "home";
-  if (state.kind === "freeform") state.free = r.design;
-  else if (r.design) { state.design = r.design; try { localStorage.setItem("archidaddyDesign", JSON.stringify(state.design)); } catch (e) {} }
-  if (wasKind !== state.kind) setTimeout(flyTo, 50);       // new kind of building: reframe the camera
-  draw(); panel(); parts(); realityPanel();
+  if (r.design) { state.design = r.design; try { localStorage.setItem("archidaddyDesign", JSON.stringify(state.design)); } catch (e) {} }
+  draw(); panel(); parts(); realityPanel(); imagBanner();
   if (document.body.classList.contains("blueprint")) drawBlueprint();
 }
 
@@ -367,7 +324,7 @@ function panel() {
     .map(([k, w]) => `<div class="tile ${k.split(" ")[0]}"><b>${c[k] || 0}</b><span>${w}</span></div>`).join("");
   const s = r.stats || {};
   $("#stats").innerHTML = [["Floor area", `${fmt(s.gfa, 0)} m²`], ["Lot coverage", `${fmt(s.coverage)}%`], ["FSI", fmt(s.fsi, 2)],
-    ["Back yard", `${fmt(s.rear_yard)} m`], ["Footprint", `${fmt(s.footprint, 0)} m²`], [r.kind === "freeform" ? "Height" : "Storeys", r.kind === "freeform" ? `${fmt(s.height)} m · ${s.floors} fl` : Math.max(...(r.boxes || [{storeys: 0}]).map(b => b.storeys))]]
+    ["Back yard", `${fmt(s.rear_yard)} m`], ["Footprint", `${fmt(s.footprint, 0)} m²`], ["Storeys", Math.max(...(r.boxes || [{storeys: 0}]).map(b => b.storeys))]]
     .map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join("");
   $("#solve").style.display = fails ? "block" : "none";
   const solved = (r.solved || []).map(st => `<div class="push" style="border-color:#2d7a4f;background:#e5f0e4"><b style="color:#2d7a4f">Auto-fit:</b>
@@ -386,19 +343,7 @@ function panel() {
     + `<div class="sect">Fits (${pass.length})</div>${rows(pass)}`;
 }
 
-function partsFree() {
-  const ms = state.free?.masses || [];
-  $("#partlist").innerHTML = ms.map((m, i) => `
-    <div class="part ${state.selected === "m" + i ? "sel" : ""}" data-part="m${i}">
-      <div class="top"><span class="swatch" style="background:${m.color || "#9cc3d8"}"></span><b>${esc(m.name)}</b><span class="note">${esc(m.shape)} · ${esc(m.facade)}</span></div>
-      ${[["floors", "Floors", 1, 120, 1, ""], ["twist", "Twist", -180, 180, 5, "°"], ["taper", "Taper", 0, .6, .05, ""], ["w", "Width", 6, 60, .5, " m"]]
-        .map(([k, lab, mn, mx, st, u]) => `<div class="slider"><div class="lab"><span>${lab}</span><span class="v">${fmt(m[k], st < 1 ? 2 : 0)}${u}</span></div>
-        <input type="range" min="${mn}" max="${mx}" step="${st}" value="${m[k]}" data-k="${k}" data-m="${i}"></div>`).join("")}
-    </div>`).join("") + `<p class="note" style="margin:8px 2px 0">Towers follow Toronto's tall building guidelines (simplified).</p>`;
-  $("#add-addition").style.display = "none"; $("#add-suite").style.display = "none";
-}
 function parts() {
-  if (state.kind === "freeform") return partsFree();
   const d = state.design, cut = new Set(state.lastChanges.map(c => c.part + "." + c.what.split(" ")[0]));
   const html = ["house", "addition", "suite"].filter(p => d[p]).map(p => `
     <div class="part ${state.selected === p ? "sel" : ""}" data-part="${p}">
@@ -416,18 +361,10 @@ $("#partlist").addEventListener("click", e => {
   const rm = e.target.closest("[data-remove]");
   if (rm) { state.design[rm.dataset.remove] = null; state.selected = "house"; schedule(0); return; }
   const p = e.target.closest(".part");
-  if (p && !e.target.matches("input")) { state.selected = p.dataset.part; parts(); if (state.kind !== "freeform") draw(); }
+  if (p && !e.target.matches("input")) { state.selected = p.dataset.part; parts(); draw(); }
 });
-let freeTimer = null;
 $("#partlist").addEventListener("input", e => {
   if (!e.target.matches("input[type=range]")) return;
-  if (e.target.dataset.m !== undefined) {                 // freeform building sliders
-    const m = state.free.masses[+e.target.dataset.m]; m[e.target.dataset.k] = +e.target.value;
-    e.target.parentElement.querySelector(".v").textContent = fmt(+e.target.value, +e.target.step < 1 ? 2 : 0);
-    clearTimeout(freeTimer);
-    freeTimer = setTimeout(async () => { try { take(await api("/api/freeform", {design: state.free})); } catch (er) {} }, 120);
-    return;
-  }
   const {p, k} = e.target.dataset, v = +e.target.value;
   state.design[p][k] = v;
   e.target.parentElement.querySelector(".v").textContent = fmt(v, +e.target.step < 1 ? 2 : 0) + (k === "storeys" ? "" : " m");
@@ -501,7 +438,7 @@ async function design(said) {
   $("#orb").classList.add("busy");
   reply(`<div class="who">DESIGNING…</div><div class="said">“${esc(said)}”</div>`);
   try {
-    const r = await api("/api/ai/design", {said, design: state.design, kind: state.kind});
+    const r = await api("/api/ai/design", {said, design: state.design});
     const changes = r.changes || [];
     take(r);
     const cost = r.ai?.cost_usd != null ? ` · this cost $${r.ai.cost_usd.toFixed(4)}` : "";
@@ -596,43 +533,22 @@ function setMode(mode) {
 document.querySelectorAll(".modes button").forEach(b => b.onclick = () => setMode(b.dataset.mode));
 // ---------------------------------------------------------------- Blueprint (orthographic drawings)
 let bpView = "plan";
-function bpData() {                                      // freeform buildings: draw each mass's outline
-  const r = state.result;
-  if (!r || r.kind !== "freeform") return r;
-  const site = r.design.site, env = r.envelope;
-  return {...r, envelope: {lot: {frontage: site.frontage, depth: site.depth, label: site.name},
-                           main: {x0: env.tower.x0, x1: env.tower.x1, y0: env.tower.y0, y1: env.tower.y1, h: env.height_limit}},
-          design: {style: {roof: "flat"}},
-          boxes: r.design.masses.map(m => ({part: "house", label: m.name.toUpperCase(), x0: m.x - m.w / 2, x1: m.x + m.w / 2, y0: m.y - m.d / 2, y1: m.y + m.d / 2,
-                                           h: m.base + m.floors * m.floor_h, storeys: m.floors, base: m.base}))};
-}
-function drawBlueprint() { $("#bp-svg").innerHTML = blueprintSVG(bpData(), bpView); }
+function drawBlueprint() { $("#bp-svg").innerHTML = blueprintSVG(state.result, bpView); }
 document.querySelectorAll("[data-bp]").forEach(b => b.onclick = () => {
   bpView = b.dataset.bp; document.querySelectorAll("[data-bp]").forEach(x => x.classList.toggle("on", x === b)); drawBlueprint();
 });
 $("#bp-dl").onclick = () => {
-  const blob = new Blob([blueprintSVG(bpData(), bpView)], {type: "image/svg+xml"});
+  const blob = new Blob([blueprintSVG(state.result, bpView)], {type: "image/svg+xml"});
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `archidaddy-${bpView}.svg`; a.click();
 };
 
 // ---------------------------------------------------------------- camera + loop
 let fly = null;
-function flyTo() {
-  const H = state.kind === "freeform" && state.result?.stats ? state.result.stats.height || 60 : 0;
-  if (H) {
-    controls.maxDistance = 900; scene.fog.far = 1400; scene.fog.near = 400;
-    controls.target.set(0, H * .45, 0);
-    fly = {t: 0, from: camera.position.clone(), to: new THREE.Vector3(H * 1.05 + DP, H * .62 + 25, H * 1.55 + DP * 1.3)};
-  } else {
-    controls.maxDistance = 140; scene.fog.far = 230; scene.fog.near = 90; controls.target.set(0, 2, 0);
-    fly = {t: 0, from: camera.position.clone(), to: new THREE.Vector3(DP * 1.15, DP * 1.05, DP * 1.5)};
-  }
-}
+function flyTo() { fly = {t: 0, from: camera.position.clone(), to: new THREE.Vector3(DP * 1.15, DP * 1.05, DP * 1.5)}; }
 addEventListener("resize", () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight); labels.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); ao?.setSize(innerWidth, innerHeight);
 });
-window.ARCHI = {state, camera, controls};                // for checking things from the browser console
 const clock = new THREE.Clock();
 function loop() {
   const dt = clock.getDelta();
@@ -690,6 +606,21 @@ setInterval(async () => {
     }
   } catch (e) {}
 }, 900);
+// ---------------------------------------------------------------- As imagined / Fitted to your site
+function imagBanner() {
+  const el = $("#imag"), r = state.result;
+  if (!state.imagined || !r || !(r.changes || []).length) { el.style.display = "none"; return; }
+  el.style.display = "flex";
+  const why = (r.changes || []).slice(0, 3)
+    .map(c => `${esc(c.part === "suite" ? "garden suite" : c.part === "addition" ? "addition" : "house")} ${esc(c.what)}`).join(", ");
+  el.innerHTML = state.showImagined
+    ? `<div><b>✨ As imagined</b><span>Exactly what you asked for. It doesn't fit your lot yet: ${why}.</span></div><button class="btn primary" id="imag-fit">✦ Fit it to my lot</button>`
+    : `<div><b>✓ Fitted to your lot</b><span>Same idea, sized so it fits.</span></div><button class="btn" id="imag-show">👁 Show as imagined</button>`;
+  $("#imag-fit")?.addEventListener("click", () => setImagined(false));
+  $("#imag-show")?.addEventListener("click", () => setImagined(true));
+}
+function setImagined(on) { state.showImagined = on; imagBanner(); draw(); }
+
 // ---------------------------------------------------------------- Reality Check (toggle: button or R)
 function realityPanel() {
   const rc = state.reality, el = $("#reality");

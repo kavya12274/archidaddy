@@ -38,14 +38,6 @@ def summary(r):
         return r["error"]
     if r.get("stop"):
         return r["stop"]
-    if r.get("kind") == "freeform":                       # towers and unique buildings
-        st = r.get("stats") or {}
-        parts = [f"{m['name'].lower()} with {m['floors']} floors" for m in (r.get("design") or {}).get("masses", [])]
-        s = "Your building has " + ", ".join(parts) + f". It rises {round(st.get('height', 0))} metres with about {round(st.get('gfa', 0)):,} square metres of floor space."
-        adj = {(c["part"], c["what"]): c for c in r.get("changes") or [] if c["what"] not in ("removed", "position")}
-        if adj:
-            s += " I adjusted " + " and ".join(f"the {p.lower()} {w}" for (p, w) in list(adj)[:3]) + " so it fits the site."
-        return s
     parts = []
     for b in r.get("boxes", []):
         st = "two-storey " if b["storeys"] == 2 else ("three-storey " if b["storeys"] == 3 else "one-storey ")
