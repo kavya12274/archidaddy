@@ -14,6 +14,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { makeBuilding, makeTree, makeHedge } from "/web/architecture.js";
 import { initExplore } from "/web/explore.js";
 import { blueprintSVG } from "/web/blueprint.js";
+import { estimate, costCard } from "/web/costs.js";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
@@ -326,6 +327,7 @@ function panel() {
   $("#stats").innerHTML = [["Floor area", `${fmt(s.gfa, 0)} m²`], ["Lot coverage", `${fmt(s.coverage)}%`], ["FSI", fmt(s.fsi, 2)],
     ["Back yard", `${fmt(s.rear_yard)} m`], ["Footprint", `${fmt(s.footprint, 0)} m²`], ["Storeys", Math.max(...(r.boxes || [{storeys: 0}]).map(b => b.storeys))]]
     .map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join("");
+  $("#costs").innerHTML = costCard(estimate(r, state.lotPrice));      // materials, build cost and sale value (code-calculated)
   $("#solve").style.display = fails ? "block" : "none";
   const solved = (r.solved || []).map(st => `<div class="push" style="border-color:#2d7a4f;background:#e5f0e4"><b style="color:#2d7a4f">Auto-fit:</b>
       ${esc(NAMES[st.part])} ${esc(st.change)}</div>`).join("");
@@ -516,6 +518,7 @@ let quietUntil = 0;                                     // while VoiceOS is answ
 const explore = initExplore({
   speak: (t) => { if (Date.now() > quietUntil) speak(t); }, reply,
   onDesignHere: (d, lot) => {
+    state.lotPrice = lot.price || null;                   // so the cost card can show profit
     state.design = {lot: {...d.lot}, house: d.house || state.design.house, addition: d.addition || null, suite: d.suite || null};
     setMode("design");
     reply(`<div class="who">DESIGNING ON ${esc(lot.name.toUpperCase())}</div>I've designed the biggest home that fits this ${lot.frontage} × ${lot.depth} m lot. Tell me what to change.`);

@@ -218,6 +218,20 @@
   #imag b { display: block; color: var(--forest); font-size: 15px; } #imag span { font-size: 13px; color: var(--muted); }
   #imag .btn { white-space: nowrap; padding: 9px 12px; }
   body.explore #imag, body.blueprint #imag { display: none !important; }
+
+  /* Cost & value estimate */
+  .costs { background: var(--ivory); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .costs summary { display: flex; align-items: baseline; gap: 8px; cursor: pointer; list-style: none; flex-wrap: wrap; }
+  .costs summary::-webkit-details-marker { display: none; }
+  .costs summary .eyebrow { width: 100%; } .costs summary b { font: 800 20px/1.1 -apple-system, sans-serif; color: var(--forest); }
+  .cgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+  .cgrid div, .sell { background: var(--ivory2); border: 1px solid var(--line); border-radius: 9px; padding: 6px 8px; }
+  .cgrid span, .sell span { display: block; font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .cgrid b, .sell b { font-family: "SF Mono", Menlo, monospace; font-size: 13px; color: var(--ink); }
+  .clist { margin: 8px 0 4px; font-size: 12px; } .clist div { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px dashed var(--line); }
+  .clist span { color: var(--muted); } .clist b { font-family: "SF Mono", Menlo, monospace; font-weight: 600; }
+  .sell { margin-top: 6px; display: flex; justify-content: space-between; align-items: center; } .sell span { margin: 0; }
+  .sell b { font-size: 15px; color: var(--forest); } .sell.up b { color: #2d7a4f; } .sell.down b { color: #B5603F; }
 </style>
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
@@ -284,6 +298,7 @@
   <button class="btn" id="rc-btn" title="Show what an unchecked AI would design (R)">◐ Reality check <span class="note">(R)</span></button>
   <button class="btn primary" id="solve" style="display:none; padding:11px; font-size:14px; box-shadow:0 8px 22px rgba(31,74,51,.3)">✦ Auto-fit my design</button>
   <div class="stats" id="stats"></div>
+  <div id="costs"></div>
   <div id="list"></div>
   <div class="note">Concept design. Have a qualified designer review it before you build.</div>
 </div>
