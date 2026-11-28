@@ -115,7 +115,7 @@ def run_tool(name, args):
         mode, sheet = args.get("view") or "blueprint", args.get("sheet") or "plan"
         call("/api/view", {"mode": mode, "sheet": sheet})
         text = {"blueprint": f"Here's the {'site plan' if sheet == 'plan' else sheet + ' elevation'}, drawn to scale.",
-                "real": "Here's your design on its real street.", "design": "Back to the 3D studio."}.get(mode, "Done.")
+                "design": "Back to the 3D studio."}.get(mode, "Done.")
     elif name == "auto_fit_design":
         r = call("/api/autofit", {"design": current()})
         text = summary(r)

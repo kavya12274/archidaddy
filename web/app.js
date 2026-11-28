@@ -13,7 +13,6 @@ import { RGBELoader } from "three/addons/loaders/RGBELoader.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { makeBuilding, makeTree, makeHedge } from "/web/architecture.js";
 import { initExplore } from "/web/explore.js";
-import { initRealWorld } from "/web/realworld.js";
 import { blueprintSVG } from "/web/blueprint.js";
 
 const $ = (s) => document.querySelector(s);
@@ -306,7 +305,6 @@ function take(r) {
   if (state.lastChanges.length) state.pulse = 1.4;
   if (r.design) { state.design = r.design; try { localStorage.setItem("archidaddyDesign", JSON.stringify(state.design)); } catch (e) {} }
   draw(); panel(); parts(); realityPanel();
-  if (document.body.classList.contains("real")) realworld.update(r);
   if (document.body.classList.contains("blueprint")) drawBlueprint();
 }
 
@@ -391,7 +389,6 @@ $("#lookup").onclick = async () => {
   try {
     const r = await api("/api/lookup", {address});
     state.design.lot = {...state.design.lot, ...(r.values || {})};
-    if (r.point) realworld.setLocation({lat: r.point.lat, lng: r.point.lon});
     reply(`<div class="who">YOUR LOT</div>${esc(r.summary || "")}<br><span class="note">${(r.messages || []).map(esc).join(" · ")}</span>`);
     await runCheck(); lotUI(); flyTo();
   } catch (e) { reply(esc(e.message)); }
@@ -515,7 +512,6 @@ let quietUntil = 0;                                     // while VoiceOS is answ
 const explore = initExplore({
   speak: (t) => { if (Date.now() > quietUntil) speak(t); }, reply,
   onDesignHere: (d, lot) => {
-    realworld.setLocation({lat: lot.lat, lng: lot.lng});
     state.design = {lot: {...d.lot}, house: d.house || state.design.house, addition: d.addition || null, suite: d.suite || null};
     setMode("design");
     reply(`<div class="who">DESIGNING ON ${esc(lot.name.toUpperCase())}</div>I've designed the biggest home that fits this ${lot.frontage} × ${lot.depth} m lot. Tell me what to change.`);
@@ -523,13 +519,10 @@ const explore = initExplore({
     schedule(0); setTimeout(() => { lotUI(); flyTo(); }, 300);
   },
 });
-const realworld = initRealWorld();
 function setMode(mode) {
   document.body.classList.toggle("explore", mode === "explore");
-  document.body.classList.toggle("real", mode === "real");
   document.body.classList.toggle("blueprint", mode === "blueprint");
   if (mode === "blueprint") drawBlueprint();
-  if (mode === "real") realworld.show(null, state.result);
   document.querySelectorAll(".modes button").forEach(b => b.classList.toggle("on", b.dataset.mode === mode));
   if (mode === "explore") explore.ensure().then(() => { explore.resize(); if (!document.body.dataset.explored) { document.body.dataset.explored = 1; explore.overview(true); } });
 }
@@ -544,9 +537,6 @@ $("#bp-dl").onclick = () => {
   const blob = new Blob([blueprintSVG(state.result, bpView)], {type: "image/svg+xml"});
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `archidaddy-${bpView}.svg`; a.click();
 };
-$("#rw-boxes").onclick = () => $("#rw-boxes").classList.toggle("on", realworld.toggleBoxes());
-$("#rw-left").onclick = () => realworld.rotate(-15);
-$("#rw-right").onclick = () => realworld.rotate(15);
 
 // ---------------------------------------------------------------- camera + loop
 let fly = null;
@@ -579,7 +569,7 @@ setInterval(async () => {
       { if (vw.mode === "blueprint") { bpView = vw.sheet || "plan"; document.querySelectorAll("[data-bp]").forEach(x => x.classList.toggle("on", x.dataset.bp === bpView)); } setMode(vw.mode); }
       lastView = vw.n; handled = true;
       $("#vos").classList.remove("live"); $("#vos span").textContent = "VoiceOS · connected"; $("#orb").classList.remove("busy");
-      reply(`<div class="who">🎙 VOICEOS</div>${vw.mode === "blueprint" ? "Here's the drawing, to scale." : vw.mode === "real" ? "Here it is on the real street." : "Back to the 3D studio."}`);
+      reply(`<div class="who">🎙 VOICEOS</div>${vw.mode === "blueprint" ? "Here's the drawing, to scale." : "Back to the 3D studio."}`);
     }
     const ru = st.reality_ui;
     if (lastReality === null) lastReality = ru ? ru.n : 0;
@@ -649,7 +639,6 @@ try { $("#howto-hide").checked = localStorage.getItem(HOWTO_KEY) === "1"; } catc
 
 (async () => {
   await runCheck(); lotUI();
-  setTimeout(() => setMode("real"), 700);               // the main editing view: your design on the real street
   let hidden = false; try { hidden = localStorage.getItem(HOWTO_KEY) === "1"; } catch (e) {}
   if (!hidden) setTimeout(showHowto, 1500);
   setTimeout(() => { $("#intro").classList.add("gone"); flyTo(); }, 900);

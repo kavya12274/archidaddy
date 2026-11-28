@@ -104,7 +104,7 @@
     {
       "name": "show_view",
       "title": "Show a view",
-      "description": "Use when the user asks to see the blueprint, site plan, floor plan, front or side elevation, the real-world street view, or to go back to the 3D design.",
+      "description": "Use when the user asks to see the blueprint, site plan, floor plan, front or side elevation, or to go back to the 3D design.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -112,7 +112,6 @@
             "type": "string",
             "enum": [
               "blueprint",
-              "real",
               "design"
             ]
           },
