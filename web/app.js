@@ -28,7 +28,7 @@ const SLIDERS = {
 };
 
 const GHOST = 0xE4572E;
-const state = {imagined: null, showImagined: false, reality: null, showReality: false, design: {lot: {}, house: {front: 6, side: 1.2, depth: 12, storeys: 2, height: 9}, addition: null, suite: null},
+const state = {empty: false, imagined: null, showImagined: false, reality: null, showReality: false, design: {lot: {}, house: {front: 6, side: 1.2, depth: 12, storeys: 2, height: 9}, addition: null, suite: null},
                result: null, selected: "house", lastChanges: [], pulse: 0};
 try { const saved = JSON.parse(localStorage.getItem("archidaddyDesign") || "null"); if (saved && saved.house) state.design = saved; } catch (e) {}
 
@@ -218,6 +218,11 @@ function draw() {
   // the design itself
   const failing = new Set(r.results.filter(x => x.status === "FAIL").map(x => x.part));
   const imag = state.showImagined && state.imagined && state.imagined.boxes;
+  if (state.empty) {                                       // an empty lot: just the land and where you can build
+    const t = label("EMPTY LOT · the outlined box is where you can build", "dim"); t.position.set(0, 1.2, 0); world.add(t);
+    world.add(makeTree(X(1.2), Z(-1.5), 1.1, 0), makeTree(X(FR - 1.2), Z(-1.5), .95, 1), makeTree(X(1.6), Z(DP - 3), .9, 2), makeTree(X(FR - 2), Z(DP - 5), .8, 3));
+    return;
+  }
   for (const b of (imag ? state.imagined.boxes : shownBoxes())) {
     const bad = !imag && (b.part === "suite" ? failing.has("Garden suite") : failing.has("Main house"));
     world.add(makeBuilding(b.part, b, X, Z, {bad, selected: state.selected === b.part, style: r.design.style || {}}));
@@ -317,6 +322,17 @@ function panel() {
   const r = state.result;
   if (!r) return;
   if (r.stop) { $("#verdict").textContent = r.stop; $("#tiles").innerHTML = ""; $("#list").innerHTML = ""; return; }
+  if (state.empty) {
+    const m = r.envelope?.main, lot = r.envelope?.lot;
+    $("#verdict").innerHTML = `<span style="color:#2F5D46">Empty lot: ready for a new home</span>`;
+    $("#stats").innerHTML = lot && m ? [["Lot", `${fmt(lot.frontage)} × ${fmt(lot.depth)} m`], ["Lot area", `${fmt(lot.area, 0)} m²`],
+      ["Buildable width", `${fmt(m.x1 - m.x0)} m`], ["Buildable depth", `${fmt(m.y1 - m.y0)} m`], ["Max height", `${fmt(m.h)} m`], ["Max storeys", m.storeys]]
+      .map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join("") : "";
+    $("#costs").innerHTML = ""; $("#solve").style.display = "none"; $("#imag").style.display = "none"; $("#rc-btn").style.display = "none";
+    $("#list").innerHTML = `<div class="push" style="border-color:#2F5D46;background:#e5f0e4"><b style="color:#2F5D46">Start from scratch:</b> describe your new home, for example <i>“design a modern two-storey house with a flat roof, go”</i>, or press <b>+ Design a house</b>.</div>`;
+    return;
+  }
+  $("#rc-btn").style.display = "";
   const c = r.counts || {};
   const fails = c.FAIL || 0;
   $("#verdict").innerHTML = fails ? `<span style="color:#b5483a">${fails} thing${fails > 1 ? "s" : ""} to adjust</span>`
@@ -346,6 +362,13 @@ function panel() {
 }
 
 function parts() {
+  if (state.empty) {
+    $("#partlist").innerHTML = `<div class="part sel"><div class="top"><span class="swatch" style="background:#86a873"></span><b>Empty lot</b></div>
+      <p class="note" style="margin:6px 0 0">No building yet. Talk or type to design one, or start with a house.</p></div>`;
+    $("#add-addition").style.display = "none"; $("#add-suite").style.display = "none"; $("#add-house").style.display = ""; $("#empty-lot").style.display = "none";
+    return;
+  }
+  $("#add-house").style.display = "none"; $("#empty-lot").style.display = "";
   const d = state.design, cut = new Set(state.lastChanges.map(c => c.part + "." + c.what.split(" ")[0]));
   const html = ["house", "addition", "suite"].filter(p => d[p]).map(p => `
     <div class="part ${state.selected === p ? "sel" : ""}" data-part="${p}">
@@ -372,6 +395,8 @@ $("#partlist").addEventListener("input", e => {
   e.target.parentElement.querySelector(".v").textContent = fmt(v, +e.target.step < 1 ? 2 : 0) + (k === "storeys" ? "" : " m");
   schedule(90);
 });
+$("#add-house").onclick = () => { setEmpty(false); state.selected = "house"; schedule(0); };
+$("#empty-lot").onclick = () => setEmpty(true);
 $("#add-addition").onclick = () => { state.design.addition = {depth: 4, storeys: 1, height: 3.6}; state.selected = "addition"; schedule(0); };
 $("#add-suite").onclick = () => { state.design.suite = {width: 6, depth: 6, storeys: 2, height: 6}; state.selected = "suite"; schedule(0); };
 
@@ -419,9 +444,19 @@ function speak(text) {
   } catch (e) {}
 }
 function reply(html) { const el = $("#reply"); el.innerHTML = html; el.style.display = "block"; clearTimeout(el._t); el._t = setTimeout(() => el.style.display = "none", 14000); }
+function setEmpty(on) {
+  state.empty = on;
+  if (on) { state.design.addition = null; state.design.suite = null; state.showImagined = false; }
+  try { localStorage.setItem("archidaddyEmpty", on ? "1" : ""); } catch (e) {}
+  parts(); panel(); draw(); realityPanel();
+}
 async function design(said) {
   said = (said || "").trim();
   if (!said) return;
+  if (/\b(empty|clear|blank|vacant)\b.*\b(lot|plot|land|site)\b|\bstart (from )?scratch\b/i.test(said) && !/\b(design|build|add)\b/i.test(said)) {
+    $("#say").value = ""; setEmpty(true); reply(`<div class="who">EMPTY LOT</div>Here's the empty lot. Tell me what to build.`); speak("Here's the empty lot. Tell me what to build."); return;
+  }
+  if (state.empty) { state.empty = false; try { localStorage.setItem("archidaddyEmpty", ""); } catch (e) {} }   // asking for a design fills the empty lot
   const bpm = /\b(blueprint|floor ?plan|site plan|plan view|elevation|orthographic|technical drawing)\b/i.exec(said);
   if (bpm && !/\b(add|make|build|remove|bigger|smaller|storey)\b/i.test(said)) {
     bpView = /front/i.test(said) ? "front" : /side/i.test(said) ? "side" : "plan";
@@ -517,12 +552,14 @@ $("#orb").onclick = () => {
 let quietUntil = 0;                                     // while VoiceOS is answering, the page stays quiet
 const explore = initExplore({
   speak: (t) => { if (Date.now() > quietUntil) speak(t); }, reply,
-  onDesignHere: (d, lot) => {
+  onDesignHere: (d, lot, empty) => {
     state.lotPrice = lot.price || null;                   // so the cost card can show profit
-    state.design = {lot: {...d.lot}, house: d.house || state.design.house, addition: d.addition || null, suite: d.suite || null};
+    state.design = {lot: {...d.lot}, house: d.house || state.design.house, addition: empty ? null : d.addition || null, suite: empty ? null : d.suite || null};
+    state.empty = !!empty;
+    try { localStorage.setItem("archidaddyEmpty", empty ? "1" : ""); } catch (e) {}
     setMode("design");
-    reply(`<div class="who">DESIGNING ON ${esc(lot.name.toUpperCase())}</div>I've designed the biggest home that fits this ${lot.frontage} × ${lot.depth} m lot. Tell me what to change.`);
-    speak(`Here's a design for ${lot.name}. Tell me what you'd like to change.`);
+    if (empty) { reply(`<div class="who">${esc(lot.name.toUpperCase())} · EMPTY LOT</div>Here's the empty ${lot.frontage} × ${lot.depth} m lot. Tell me what to build.`); speak(`Here's the empty lot. Tell me what you'd like to build.`); }
+    else { reply(`<div class="who">DESIGNING ON ${esc(lot.name.toUpperCase())}</div>I've designed the biggest home that fits this ${lot.frontage} × ${lot.depth} m lot. Tell me what to change.`); speak(`Here's a design for ${lot.name}. Tell me what you'd like to change.`); }
     schedule(0); setTimeout(() => { lotUI(); flyTo(); }, 300);
   },
 });
@@ -536,7 +573,7 @@ function setMode(mode) {
 document.querySelectorAll(".modes button").forEach(b => b.onclick = () => setMode(b.dataset.mode));
 // ---------------------------------------------------------------- Blueprint (orthographic drawings)
 let bpView = "plan";
-function drawBlueprint() { $("#bp-svg").innerHTML = blueprintSVG(state.result, bpView); }
+function drawBlueprint() { $("#bp-svg").innerHTML = blueprintSVG(state.empty && state.result ? {...state.result, boxes: []} : state.result, bpView); }
 document.querySelectorAll("[data-bp]").forEach(b => b.onclick = () => {
   bpView = b.dataset.bp; document.querySelectorAll("[data-bp]").forEach(x => x.classList.toggle("on", x === b)); drawBlueprint();
 });
@@ -659,6 +696,7 @@ addEventListener("keydown", e => { if (e.key === "Escape" && $("#howto").classLi
 document.querySelectorAll("#howto .chip").forEach(c => c.onclick = () => { hideHowto(); $("#say").value = c.dataset.say; design(c.dataset.say); });
 try { $("#howto-hide").checked = localStorage.getItem(HOWTO_KEY) === "1"; } catch (e) {}
 
+try { state.empty = localStorage.getItem("archidaddyEmpty") === "1"; } catch (e) {}
 (async () => {
   await runCheck(); lotUI();
   let hidden = false; try { hidden = localStorage.getItem(HOWTO_KEY) === "1"; } catch (e) {}

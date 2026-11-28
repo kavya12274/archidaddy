@@ -101,10 +101,11 @@ export function initExplore({onDesignHere, speak, reply}) {
       </div>
       <div class="fit" id="fitbox"><span class="spinner"></span> Designing what fits…</div>
       <div class="contact"><div><span>Listing</span><b>${esc(lot.agent)}</b></div><a class="btn" href="tel:${esc(lot.phone)}">📞 ${esc(lot.phone)}</a></div>
-      <div class="row"><button class="btn primary" id="designhere">✦ Design here</button><button class="btn" id="nextlot">Next lot →</button></div>
+      <div class="row"><button class="btn primary" id="designhere">✦ Design here</button><button class="btn" id="emptyhere">◻ Empty lot</button><button class="btn" id="nextlot">Next →</button></div>
       <div class="note">Sample listing for the demo. Real listings would come from a licensed listings partner.</div>`;
     card.style.display = "block";
     el("designhere").onclick = () => designHere();
+    el("emptyhere").onclick = () => designHere(true);
     el("nextlot").onclick = () => { const v = visible(); select(v[(v.indexOf(lot) + 1) % v.length].id, true); };
     let fit = null;
     try {
@@ -131,10 +132,10 @@ export function initExplore({onDesignHere, speak, reply}) {
     return a;
   }
 
-  function designHere() {
+  function designHere(empty = false) {
     if (!selected) { speak("Pick a lot first."); return; }
     const fit = selected._fit?.design;
-    onDesignHere({lot: lotAnswers(selected), house: fit?.house, addition: fit?.addition, suite: fit?.suite}, selected);
+    onDesignHere({lot: lotAnswers(selected), house: fit?.house, addition: fit?.addition, suite: fit?.suite}, selected, empty);
   }
 
   // ---------------------------------------------------------------- voice / text commands for the map
